@@ -42,9 +42,10 @@ export function PlayerProvider({ children }) {
   const ytPlayerRef = useRef(null);
   const ytReadyRef = useRef(false);
   const audioRef = useRef(new Audio());
-  const usingFallbackRef = useRef(false);
+  const usingFallbackRef = useRef(true);
   const pendingVideoIdRef = useRef(null);
   const playNextRef = useRef(null);
+  const activeVideoIdRef = useRef(null);
 
   const [currentTrack, setCurrentTrack] = useState(null);
   const [queue, setQueue] = useState([]);
@@ -82,13 +83,38 @@ export function PlayerProvider({ children }) {
     });
   }, []);
 
-  const startFallbackAudio = useCallback(
+  const startIframeFallback = useCallback(
     (videoId) => {
-      usingFallbackRef.current = true;
+      usingFallbackRef.current = false;
+      audioRef.current.pause();
+      audioRef.current.removeAttribute('src');
+
+      if (ytReadyRef.current && ytPlayerRef.current) {
+        pendingVideoIdRef.current = null;
+        ytPlayerRef.current.setVolume(isMuted ? 0 : Math.round(volume * 100));
+        ytPlayerRef.current.loadVideoById(videoId);
+      } else {
+        pendingVideoIdRef.current = videoId;
+      }
+    },
+    [isMuted, volume]
+  );
+
+  const startPlayback = useCallback(
+    (videoId) => {
+      activeVideoIdRef.current = videoId;
+      setIsBuffering(true);
+      setPlaybackError(null);
+      setCurrentTime(0);
+      setDuration(0);
+
+      // Stop any active IFrame playback
       try {
         ytPlayerRef.current?.stopVideo?.();
       } catch {}
 
+      // Primary: native <audio> stream (supports mobile background play & lock screen)
+      usingFallbackRef.current = true;
       const audio = audioRef.current;
       audio.src = api.getStreamUrl(videoId);
       audio.volume = isMuted ? 0 : volume;
@@ -100,37 +126,14 @@ export function PlayerProvider({ children }) {
           setIsBuffering(false);
         })
         .catch((err) => {
-          if (err.name !== 'AbortError') {
-            setPlaybackError(err.message || 'Could not play this track');
+          if (err.name === 'AbortError') return;
+          // Autoplay or stream error -> fall back to YouTube IFrame Player
+          if (activeVideoIdRef.current === videoId) {
+            startIframeFallback(videoId);
           }
-          setIsPlaying(false);
-          setIsBuffering(false);
         });
     },
-    [isMuted, volume]
-  );
-
-  const startPlayback = useCallback(
-    (videoId) => {
-      setIsBuffering(true);
-      setPlaybackError(null);
-      setCurrentTime(0);
-      setDuration(0);
-
-      // Stop any fallback audio first
-      audioRef.current.pause();
-      audioRef.current.removeAttribute('src');
-      usingFallbackRef.current = false;
-
-      if (ytReadyRef.current && ytPlayerRef.current) {
-        pendingVideoIdRef.current = null;
-        ytPlayerRef.current.setVolume(isMuted ? 0 : Math.round(volume * 100));
-        ytPlayerRef.current.loadVideoById(videoId);
-      } else {
-        pendingVideoIdRef.current = videoId;
-      }
-    },
-    [isMuted, volume]
+    [isMuted, volume, startIframeFallback]
   );
 
   // Initialize YouTube IFrame Player once
@@ -182,11 +185,9 @@ export function PlayerProvider({ children }) {
             }
           },
           onError: () => {
-            // Fall back to direct audio proxy if embed is restricted (e.g. error 101/150)
-            const vid = currentTrack?.videoId;
-            if (vid && !usingFallbackRef.current) {
-              startFallbackAudio(vid);
-            }
+            setIsBuffering(false);
+            setIsPlaying(false);
+            setPlaybackError('Could not play this track');
           },
         },
       });
@@ -452,10 +453,9 @@ export function PlayerProvider({ children }) {
       if (usingFallbackRef.current) playNextRef.current?.();
     };
     const onError = () => {
-      if (usingFallbackRef.current) {
-        setIsBuffering(false);
-        setIsPlaying(false);
-        setPlaybackError('Audio stream failed to load for this track');
+      if (usingFallbackRef.current && activeVideoIdRef.current) {
+        // Native <audio> failed (e.g. server IP blocked without YOUTUBE_COOKIE) -> fall back to IFrame
+        startIframeFallback(activeVideoIdRef.current);
       }
     };
 
