@@ -24,7 +24,7 @@ function formatTime(secs) {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export function PlayerBar({ drawerTab, onToggleDrawer }) {
+export function PlayerBar({ drawerTab, onToggleDrawer, onOpenFullPlayer }) {
   const {
     currentTrack,
     isPlaying,
@@ -61,8 +61,14 @@ export function PlayerBar({ drawerTab, onToggleDrawer }) {
 
   return (
     <footer className="player-bar">
-      {/* Left: Now playing info */}
-      <div className="player-now">
+      {/* Left: Now playing info (click to open full-screen player) */}
+      <div
+        className="player-now"
+        onClick={() => {
+          if (currentTrack && onOpenFullPlayer) onOpenFullPlayer();
+        }}
+        style={{ cursor: currentTrack ? 'pointer' : 'default' }}
+      >
         {currentTrack ? (
           <>
             <img className="player-thumb" src={currentTrack.thumbnail} alt={currentTrack.title} />
@@ -74,7 +80,10 @@ export function PlayerBar({ drawerTab, onToggleDrawer }) {
             </div>
             <button
               className={`icon-btn ${liked ? 'liked' : ''}`}
-              onClick={() => toggleLike(currentTrack)}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleLike(currentTrack);
+              }}
               aria-label="Like track"
             >
               <Heart size={17} fill={liked ? 'currentColor' : 'none'} />

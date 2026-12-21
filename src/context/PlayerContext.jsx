@@ -304,6 +304,51 @@ export function PlayerProvider({ children }) {
     playNextRef.current = playNext;
   }, [playNext]);
 
+  // Media Session API for mobile background playback & lock-screen controls
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title || 'JoMusic',
+        artist: currentTrack.subtitle || 'YouTube Music',
+        album: currentTrack.album?.name || 'JoMusic',
+        artwork: currentTrack.thumbnail
+          ? [{ src: currentTrack.thumbnail, sizes: '512x512', type: 'image/jpeg' }]
+          : [],
+      });
+    } catch {}
+  }, [currentTrack]);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const setHandler = (action, fn) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, fn);
+      } catch {}
+    };
+    setHandler('play', () => {
+      if (!isPlaying) togglePlay();
+    });
+    setHandler('pause', () => {
+      if (isPlaying) togglePlay();
+    });
+    setHandler('previoustrack', () => playPrev());
+    setHandler('nexttrack', () => playNext());
+    setHandler('seekto', (details) => {
+      if (typeof details.seekTime === 'number') seek(details.seekTime);
+    });
+    return () => {
+      for (const a of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto']) {
+        setHandler(a, null);
+      }
+    };
+  }, [isPlaying, togglePlay, playPrev, playNext, seek]);
+
   const playPrev = useCallback(() => {
     if (!currentTrack) return;
     if (currentTime > 3) {

@@ -6,6 +6,7 @@ import { MusicCard } from './components/MusicCard.jsx';
 import { TrackRow } from './components/TrackRow.jsx';
 import { PlayerBar } from './components/PlayerBar.jsx';
 import { QueueLyricsDrawer } from './components/QueueLyricsDrawer.jsx';
+import { NowPlayingModal } from './components/NowPlayingModal.jsx';
 import { api } from './api/client.js';
 
 const SEARCH_FILTERS = [
@@ -35,6 +36,7 @@ function JoMusicShell() {
 
   const [activeView, setActiveView] = useState('home'); // home | explore | search | liked | recent | collection
   const [drawerTab, setDrawerTab] = useState(null); // null | 'queue' | 'lyrics'
+  const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
 
   const [homeSections, setHomeSections] = useState([]);
   const [selectedLang, setSelectedLang] = useState('all');
@@ -649,7 +651,13 @@ function JoMusicShell() {
         onClose={() => setDrawerTab(null)}
       />
 
-      <PlayerBar drawerTab={drawerTab} onToggleDrawer={toggleDrawer} />
+      <PlayerBar
+        drawerTab={drawerTab}
+        onToggleDrawer={toggleDrawer}
+        onOpenFullPlayer={() => setFullPlayerOpen(true)}
+      />
+
+      <NowPlayingModal open={fullPlayerOpen} onClose={() => setFullPlayerOpen(false)} />
     </div>
   );
 }
