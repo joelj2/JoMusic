@@ -37,16 +37,19 @@ export function TrackRow({ track, index, queueContext }) {
       </div>
       <div className="track-duration">{track.duration || ''}</div>
       {trackId && (
-        <a
+        <button
           className="icon-btn"
-          href={api.getDownloadUrl(trackId, track)}
-          download
           title="Download 320kbps MP3"
           aria-label="Download 320kbps MP3"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            api.downloadTrack(trackId, track).catch((err) => {
+              alert(err.message);
+            });
+          }}
         >
           <Download size={15} />
-        </a>
+        </button>
       )}
       <button
         className={`icon-btn ${liked ? 'liked' : ''}`}

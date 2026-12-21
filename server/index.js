@@ -268,7 +268,12 @@ app.get('/api/download/:videoId', async (req, res) => {
 
     let upstream = null;
     for (const candidateUrl of urlsToTry) {
-      const attempt = await fetch(candidateUrl);
+      const attempt = await fetch(candidateUrl, {
+        headers: {
+          Origin: 'https://music.youtube.com',
+          Referer: 'https://music.youtube.com/',
+        },
+      });
       if (attempt.ok && attempt.body) {
         upstream = attempt;
         break;

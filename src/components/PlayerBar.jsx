@@ -168,15 +168,18 @@ export function PlayerBar({ drawerTab, onToggleDrawer }) {
         </span> */}
 
         {currentTrack?.videoId && (
-          <a
+          <button
             className="icon-btn"
-            href={api.getDownloadUrl(currentTrack.videoId, currentTrack)}
-            download
+            onClick={() => {
+              api.downloadTrack(currentTrack.videoId, currentTrack).catch((err) => {
+                alert(err.message);
+              });
+            }}
             title="Download 320kbps MP3"
             aria-label="Download 320kbps MP3"
           >
             <Download size={17} />
-          </a>
+          </button>
         )}
 
         <button

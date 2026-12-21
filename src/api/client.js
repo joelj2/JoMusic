@@ -30,4 +30,23 @@ export const api = {
     const qs = params.toString();
     return `${API_BASE}/download/${encodeURIComponent(videoId)}${qs ? `?${qs}` : ''}`;
   },
+  downloadTrack: async (videoId, track) => {
+    const url = api.getDownloadUrl(videoId, track);
+    const res = await fetch(url);
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('audio')) {
+      const msg = await res.text().catch(() => 'Download failed');
+      throw new Error(msg || `Download failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const name = track?.subtitle ? `${track.subtitle} - ${track.title}` : track?.title || 'track';
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `${name.replace(/[<>:"/\\|?*]/g, '')}.mp3`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(blobUrl);
+  },
 };
