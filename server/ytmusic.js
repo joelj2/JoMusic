@@ -19,6 +19,7 @@ export async function getClient() {
     innertubePromise = Innertube.create({
       cache: new UniversalCache(false),
       generate_session_locally: true,
+      ...(process.env.YOUTUBE_COOKIE ? { cookie: process.env.YOUTUBE_COOKIE } : {}),
     }).catch((err) => {
       innertubePromise = null;
       throw err;
