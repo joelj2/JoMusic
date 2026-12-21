@@ -255,19 +255,31 @@ app.get('/api/stream/:videoId', async (req, res) => {
 // Download track as 320kbps MP3 to user's device
 app.get('/api/download/:videoId', async (req, res) => {
   if (!ffmpegPath) {
-    return res.status(500).json({ error: 'ffmpeg binary not available' });
+    return res.status(500).type('text/plain').send('ffmpeg binary not available');
   }
 
   try {
-    const { url, title, artist } = await resolveAudioStream(req.params.videoId);
-    const trackTitle = String(req.query.title || title || 'JoMusic Track').trim();
-    const trackArtist = String(req.query.artist || artist || '').trim();
+    const resolved = await resolveAudioStream(req.params.videoId, true);
+    const urlsToTry = [resolved.url, ...(resolved.fallbacks || []).map((f) => f.url)].filter(Boolean);
+    const trackTitle = String(req.query.title || resolved.title || 'JoMusic Track').trim();
+    const trackArtist = String(req.query.artist || resolved.artist || '').trim();
     const rawName = trackArtist ? `${trackArtist} - ${trackTitle}` : trackTitle;
     const safeFilename = rawName.replace(/[<>:"/\\|?*\x00-\x1F]/g, '').slice(0, 120) || 'track';
 
-    const upstream = await fetch(url);
-    if (!upstream.ok || !upstream.body) {
-      return res.status(upstream.status || 502).json({ error: 'Failed to fetch audio source' });
+    let upstream = null;
+    for (const candidateUrl of urlsToTry) {
+      const attempt = await fetch(candidateUrl);
+      if (attempt.ok && attempt.body) {
+        upstream = attempt;
+        break;
+      }
+    }
+
+    if (!upstream) {
+      return res
+        .status(502)
+        .type('text/plain')
+        .send('Download blocked by YouTube on this server IP. Try again or run locally.');
     }
 
     res.setHeader('Content-Type', 'audio/mpeg');
@@ -312,7 +324,7 @@ app.get('/api/download/:videoId', async (req, res) => {
   } catch (err) {
     console.error('Error /api/download:', err.message);
     if (!res.headersSent) {
-      res.status(500).json({ error: err.message || 'Download failed' });
+      res.status(500).type('text/plain').send(err.message || 'Download failed');
     } else if (!res.writableEnded) {
       res.end();
     }

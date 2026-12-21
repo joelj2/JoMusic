@@ -1052,20 +1052,150 @@ input {
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 768px) {
   .app-shell {
-    grid-template-columns: 72px 1fr;
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto 56px;
   }
-  .brand-text,
-  .nav-item span,
+
+  .main-area {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .sidebar {
+    grid-row: 3;
+    grid-column: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-around;
+    padding: 4px 8px;
+    border-right: none;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .brand,
   .nav-section-label,
   .sidebar-footer {
     display: none;
   }
-  .player-bar {
-    grid-template-columns: 1fr 1fr;
+
+  .nav-list {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-around;
+    width: auto;
+    flex: 1;
+    gap: 2px;
   }
-  .player-right {
+
+  .nav-item {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 8px;
+    font-size: 0.68rem;
+  }
+
+  .nav-item span {
+    display: block;
+  }
+
+  .topbar {
+    padding: 12px 16px;
+  }
+
+  .topbar-actions {
     display: none;
+  }
+
+  .language-bar {
+    padding: 8px 16px;
+  }
+
+  .content-scroll {
+    padding: 18px 16px 28px;
+  }
+
+  .page-title {
+    font-size: 1.5rem;
+  }
+
+  .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 12px;
+  }
+
+  .collection-hero {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .collection-cover {
+    width: 140px;
+    height: 140px;
+  }
+
+  .collection-title {
+    font-size: 1.45rem;
+  }
+
+  .track-row {
+    grid-template-columns: 24px 42px 1fr auto auto;
+    gap: 10px;
+    padding: 8px 6px;
+  }
+
+  .track-duration {
+    display: none;
+  }
+
+  .player-bar {
+    grid-row: 2;
+    grid-column: 1;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 8px;
+    padding: 10px 14px;
+    height: auto;
+  }
+
+  .player-now {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .player-thumb {
+    width: 44px;
+    height: 44px;
+  }
+
+  .player-center {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    gap: 4px;
+  }
+
+  .player-right {
+    grid-row: 1;
+    grid-column: 2;
+    display: flex;
+    gap: 6px;
+  }
+
+  .quality-badge,
+  .volume-wrap {
+    display: none;
+  }
+
+  .drawer-overlay {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    z-index: 60;
   }
 }

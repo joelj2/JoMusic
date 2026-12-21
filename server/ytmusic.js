@@ -434,32 +434,50 @@ export async function getTrackLyrics(videoId) {
 const streamCache = new Map();
 const STREAM_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
-export async function resolveAudioStream(videoId) {
-  const cached = streamCache.get(videoId);
+export async function resolveAudioStream(videoId, forceRefresh = false) {
+  const cached = !forceRefresh ? streamCache.get(videoId) : null;
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
 
   const yt = await getClient();
-  const info = await yt.music.getInfo(videoId);
+  const candidates = [];
 
-  // Progressive format (itag 18) supports full-track range seeking without 1MB PO-token cap
-  const progressive = info.streaming_data?.formats?.[0];
-  const format = progressive || info.chooseFormat({ type: 'audio', quality: 'best' });
+  try {
+    const info = await yt.music.getInfo(videoId);
+    const progressive = info.streaming_data?.formats?.[0];
+    const format = progressive || info.chooseFormat({ type: 'audio', quality: 'best' });
+    if (format) {
+      const url = format.url || (await format.decipher(yt.session.player));
+      candidates.push({
+        url,
+        mimeType: format.mime_type || 'audio/mp4',
+        contentLength: format.content_length ? Number(format.content_length) : null,
+        title: info.basic_info?.title || 'JoMusic Track',
+        artist: info.basic_info?.author || '',
+      });
+    }
+  } catch {}
 
-  if (!format) {
+  try {
+    const iosInfo = await yt.getBasicInfo(videoId, { client: 'IOS' });
+    const iosFormat = iosInfo.chooseFormat({ type: 'audio', quality: 'best' });
+    if (iosFormat?.url) {
+      candidates.push({
+        url: iosFormat.url,
+        mimeType: iosFormat.mime_type || 'audio/mp4',
+        contentLength: iosFormat.content_length ? Number(iosFormat.content_length) : null,
+        title: iosInfo.basic_info?.title || 'JoMusic Track',
+        artist: iosInfo.basic_info?.author || '',
+      });
+    }
+  } catch {}
+
+  if (candidates.length === 0) {
     throw new Error('No playable audio format found');
   }
 
-  const url = format.url || (await format.decipher(yt.session.player));
-  const data = {
-    url,
-    mimeType: format.mime_type || 'audio/mp4',
-    contentLength: format.content_length ? Number(format.content_length) : null,
-    title: info.basic_info?.title || 'JoMusic Track',
-    artist: info.basic_info?.author || '',
-  };
-
+  const data = { ...candidates[0], fallbacks: candidates.slice(1) };
   streamCache.set(videoId, { data, expiresAt: Date.now() + STREAM_TTL_MS });
   return data;
 }
