@@ -304,6 +304,40 @@ export function PlayerProvider({ children }) {
     playNextRef.current = playNext;
   }, [playNext]);
 
+  const playPrev = useCallback(() => {
+    if (!currentTrack) return;
+    if (currentTime > 3) {
+      if (usingFallbackRef.current) {
+        audioRef.current.currentTime = 0;
+      } else if (ytReadyRef.current && ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo(0, true);
+      }
+      setCurrentTime(0);
+      return;
+    }
+    if (queue.length === 0) return;
+    const prevIdx = queueIndex - 1 < 0 ? queue.length - 1 : queueIndex - 1;
+    const prevTrack = queue[prevIdx];
+    if (prevTrack) {
+      setQueueIndex(prevIdx);
+      const videoId = prevTrack.videoId || prevTrack.id;
+      const normalized = { ...prevTrack, videoId };
+      setCurrentTrack(normalized);
+      recordRecent(normalized);
+      startPlayback(videoId);
+    }
+  }, [currentTrack, currentTime, queue, queueIndex, recordRecent, startPlayback]);
+
+  const seek = useCallback((seconds) => {
+    const target = Math.max(0, Number(seconds) || 0);
+    setCurrentTime(target);
+    if (usingFallbackRef.current) {
+      audioRef.current.currentTime = target;
+    } else if (ytReadyRef.current && ytPlayerRef.current) {
+      ytPlayerRef.current.seekTo(target, true);
+    }
+  }, []);
+
   // Media Session API for mobile background playback & lock-screen controls
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
@@ -348,40 +382,6 @@ export function PlayerProvider({ children }) {
       }
     };
   }, [isPlaying, togglePlay, playPrev, playNext, seek]);
-
-  const playPrev = useCallback(() => {
-    if (!currentTrack) return;
-    if (currentTime > 3) {
-      if (usingFallbackRef.current) {
-        audioRef.current.currentTime = 0;
-      } else if (ytReadyRef.current && ytPlayerRef.current) {
-        ytPlayerRef.current.seekTo(0, true);
-      }
-      setCurrentTime(0);
-      return;
-    }
-    if (queue.length === 0) return;
-    const prevIdx = queueIndex - 1 < 0 ? queue.length - 1 : queueIndex - 1;
-    const prevTrack = queue[prevIdx];
-    if (prevTrack) {
-      setQueueIndex(prevIdx);
-      const videoId = prevTrack.videoId || prevTrack.id;
-      const normalized = { ...prevTrack, videoId };
-      setCurrentTrack(normalized);
-      recordRecent(normalized);
-      startPlayback(videoId);
-    }
-  }, [currentTrack, currentTime, queue, queueIndex, recordRecent, startPlayback]);
-
-  const seek = useCallback((seconds) => {
-    const target = Math.max(0, Number(seconds) || 0);
-    setCurrentTime(target);
-    if (usingFallbackRef.current) {
-      audioRef.current.currentTime = target;
-    } else if (ytReadyRef.current && ytPlayerRef.current) {
-      ytPlayerRef.current.seekTo(target, true);
-    }
-  }, []);
 
   const changeVolume = useCallback((val) => {
     const clamped = Math.max(0, Math.min(1, val));
