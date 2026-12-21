@@ -206,6 +206,9 @@ function JoMusicShell() {
       <main className="main-area">
         {/* Top Search Bar */}
         <header className="topbar">
+          <div className="mobile-brand" onClick={() => setActiveView('home')}>
+            <img className="brand-logo" src="/logo.jpg" alt="JoMusic" />
+          </div>
           <form className="search-form" ref={searchFormRef} onSubmit={handleSearchSubmit}>
             <SearchIcon size={17} className="search-icon" />
             <input
