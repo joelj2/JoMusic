@@ -1,0 +1,33 @@
+const API_BASE = '/api';
+
+async function request(path) {
+  const res = await fetch(`${API_BASE}${path}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  getHome: (lang = 'all') =>
+    request(lang && lang !== 'all' ? `/home?lang=${encodeURIComponent(lang)}` : '/home'),
+  getExplore: () => request('/explore'),
+  getMood: (title) => request(`/mood?title=${encodeURIComponent(title)}`),
+  search: (q, type = 'all') =>
+    request(`/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`),
+  getSuggestions: (q) => request(`/suggestions?q=${encodeURIComponent(q)}`),
+  getAlbum: (id) => request(`/album/${encodeURIComponent(id)}`),
+  getPlaylist: (id) => request(`/playlist/${encodeURIComponent(id)}`),
+  getArtist: (id) => request(`/artist/${encodeURIComponent(id)}`),
+  getUpNext: (videoId) => request(`/upnext/${encodeURIComponent(videoId)}`),
+  getLyrics: (videoId) => request(`/lyrics/${encodeURIComponent(videoId)}`),
+  getStreamUrl: (videoId) => `${API_BASE}/stream/${encodeURIComponent(videoId)}`,
+  getDownloadUrl: (videoId, track) => {
+    const params = new URLSearchParams();
+    if (track?.title) params.set('title', track.title);
+    if (track?.subtitle) params.set('artist', track.subtitle);
+    const qs = params.toString();
+    return `${API_BASE}/download/${encodeURIComponent(videoId)}${qs ? `?${qs}` : ''}`;
+  },
+};
