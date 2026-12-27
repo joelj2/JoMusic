@@ -22,9 +22,13 @@ export function TrackRow({ track, index, queueContext }) {
       <div className="track-index">
         {isCurrent ? (
           isPlaying ? (
-            <Pause size={15} />
+            <div className="mini-eq" aria-label="Playing">
+              <span />
+              <span />
+              <span />
+            </div>
           ) : (
-            <Play size={15} />
+            <Play size={14} />
           )
         ) : (
           index + 1

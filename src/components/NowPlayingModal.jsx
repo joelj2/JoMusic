@@ -110,7 +110,8 @@ export function NowPlayingModal({ open, onClose }) {
 
       {tab === 'player' && (
         <div className="now-playing-body">
-          <div className="now-playing-art-wrap">
+          <div className={`now-playing-art-wrap ${isPlaying ? 'is-playing' : ''}`}>
+            <div className="now-playing-halo" aria-hidden="true" />
             {currentTrack.thumbnail && (
               <img
                 className="now-playing-art"

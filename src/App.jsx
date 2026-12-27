@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search as SearchIcon, X, ArrowLeft, Play } from 'lucide-react';
+import { Search as SearchIcon, X, ArrowLeft, Play, Pencil } from 'lucide-react';
 import { PlayerProvider, usePlayer } from './context/PlayerContext.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
 import { MusicCard } from './components/MusicCard.jsx';
@@ -7,7 +7,18 @@ import { TrackRow } from './components/TrackRow.jsx';
 import { PlayerBar } from './components/PlayerBar.jsx';
 import { QueueLyricsDrawer } from './components/QueueLyricsDrawer.jsx';
 import { NowPlayingModal } from './components/NowPlayingModal.jsx';
+import { WelcomeScreen } from './components/WelcomeScreen.jsx';
 import { api } from './api/client.js';
+
+const USER_NAME_KEY = 'jomusic_user_name';
+
+function getGreeting() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return 'Good morning';
+  if (h >= 12 && h < 17) return 'Good afternoon';
+  if (h >= 17 && h < 21) return 'Good evening';
+  return 'Good night';
+}
 
 const SEARCH_FILTERS = [
   { id: 'all', label: 'All' },
@@ -33,6 +44,15 @@ const LANGUAGES = [
 
 function JoMusicShell() {
   const { currentTrack, likedTracks, recentTracks, playTrack } = usePlayer();
+
+  const [userName, setUserName] = useState(() => {
+    try {
+      return localStorage.getItem(USER_NAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [editingName, setEditingName] = useState(false);
 
   const [activeView, setActiveView] = useState('home'); // home | explore | search | liked | recent | collection
   const [drawerTab, setDrawerTab] = useState(null); // null | 'queue' | 'lyrics'
@@ -180,10 +200,22 @@ function JoMusicShell() {
     setDrawerTab((curr) => (curr === tab ? null : tab));
   };
 
+  const handleSaveName = (name) => {
+    setUserName(name);
+    setEditingName(false);
+    try {
+      localStorage.setItem(USER_NAME_KEY, name);
+    } catch {}
+  };
+
+  if (!userName || editingName) {
+    return <WelcomeScreen initialName={userName} onSubmit={handleSaveName} />;
+  }
+
   return (
     <div className="app-shell">
-      {/* Ambient Background */}
-      <div className="ambient-backdrop">
+      {/* Minimal High-Graphic Ambient Backdrop */}
+      <div className="ambient-backdrop" aria-hidden="true">
         {currentTrack?.thumbnail ? (
           <div
             className="ambient-art-bg"
@@ -195,6 +227,7 @@ function JoMusicShell() {
             <div className="ambient-blob ambient-blob-2" />
           </>
         )}
+        <div className="ambient-grid" />
       </div>
 
       <Sidebar
@@ -326,13 +359,24 @@ function JoMusicShell() {
         {/* Scrollable Content */}
         <div className="content-scroll">
           {activeView === 'home' && (
-            <>
-              <div className="page-header">
+            <div className="view-enter">
+              <div className="page-header greeting-header">
                 <div>
-                  <h1 className="page-title">
-                    {selectedLang === 'all'
-                      ? 'Listen Now'
-                      : `${LANGUAGES.find((l) => l.id === selectedLang)?.label || ''} Music`}
+                  <div className="greeting-kicker">
+                    <span className="greeting-dot" />
+                    <span>{selectedLang === 'all' ? 'For You' : `${LANGUAGES.find((l) => l.id === selectedLang)?.label || ''} Mix`}</span>
+                  </div>
+                  <h1 className="page-title greeting-title">
+                    {getGreeting()}, <span className="greeting-name">{userName}</span>
+                    <button
+                      type="button"
+                      className="edit-name-btn"
+                      onClick={() => setEditingName(true)}
+                      title="Change your name"
+                      aria-label="Change your name"
+                    >
+                      <Pencil size={14} />
+                    </button>
                   </h1>
                   <p className="page-subtitle">
                     {selectedLang === 'all'
@@ -385,11 +429,11 @@ function JoMusicShell() {
                   </section>
                 ))
               )}
-            </>
+            </div>
           )}
 
           {activeView === 'explore' && (
-            <>
+            <div className="view-enter">
               <div className="page-header">
                 <div>
                   <h1 className="page-title">Explore</h1>
@@ -438,7 +482,7 @@ function JoMusicShell() {
                   </section>
                 ))
               )}
-            </>
+            </div>
           )}
 
           {activeView === 'search' && (
@@ -495,7 +539,6 @@ function JoMusicShell() {
                               key={`${track.id}-${i}`}
                               track={track}
                               index={i}
-                              queueContext={group.items}
                             />
                           ))}
                         </div>
@@ -505,7 +548,6 @@ function JoMusicShell() {
                             <MusicCard
                               key={`${item.id}-${i}`}
                               item={item}
-                              queueContext={group.items}
                               onOpenCollection={openCollection}
                             />
                           ))}

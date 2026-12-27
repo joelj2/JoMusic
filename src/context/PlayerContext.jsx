@@ -284,6 +284,28 @@ export function PlayerProvider({ children }) {
     if (nextIdx >= queue.length) {
       if (repeat === 'all') {
         nextIdx = 0;
+      } else if (currentTrack?.videoId) {
+        // Auto-extend queue with similar-taste radio tracks when reaching the end
+        api
+          .getUpNext(currentTrack.videoId)
+          .then((res) => {
+            const existingIds = new Set(queue.map((t) => t.videoId || t.id));
+            const fresh = (res.tracks || []).filter((t) => !existingIds.has(t.videoId || t.id));
+            if (fresh.length > 0) {
+              const nextTrack = fresh[0];
+              const videoId = nextTrack.videoId || nextTrack.id;
+              const normalized = { ...nextTrack, videoId };
+              setQueue((prev) => [...prev, ...fresh]);
+              setQueueIndex(queue.length);
+              setCurrentTrack(normalized);
+              recordRecent(normalized);
+              startPlayback(videoId);
+            } else {
+              setIsPlaying(false);
+            }
+          })
+          .catch(() => setIsPlaying(false));
+        return;
       } else {
         setIsPlaying(false);
         return;
