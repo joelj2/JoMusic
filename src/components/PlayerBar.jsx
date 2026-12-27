@@ -48,6 +48,8 @@ export function PlayerBar({ drawerTab, onToggleDrawer, onOpenFullPlayer }) {
     toggleLike,
   } = usePlayer();
 
+  if (!currentTrack) return null;
+
   const liked = isLiked(currentTrack);
   const [isDragging, setIsDragging] = useState(false);
   const [dragTime, setDragTime] = useState(0);

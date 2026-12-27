@@ -401,7 +401,7 @@ input {
   position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
-  grid-template-rows: 1fr var(--player-height);
+  grid-template-rows: 1fr auto;
   height: 100vh;
   width: 100vw;
   overflow: hidden;
@@ -522,8 +522,8 @@ input {
   font-size: 0.92rem;
   font-weight: 500;
   color: var(--text-secondary);
-  border: 1px solid transparent;
-  transition: background 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-spring), border-color 0.18s ease;
+  border: none;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-spring);
   text-align: left;
 }
 
@@ -537,7 +537,6 @@ input {
   background: #1a1a20;
   color: #ffffff;
   font-weight: 600;
-  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .nav-item.active svg {
@@ -797,7 +796,7 @@ input {
   white-space: nowrap;
   color: var(--text-secondary);
   background: var(--bg-btn);
-  border: 1px solid var(--border-subtle);
+  border: none;
   transition: all 0.2s var(--ease-spring);
 }
 
@@ -810,7 +809,6 @@ input {
 .lang-pill.active {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #050509;
-  border-color: transparent;
   font-weight: 700;
   box-shadow: 0 4px 16px var(--accent-glow);
 }
@@ -874,7 +872,7 @@ input {
   place-items: center;
   color: var(--text-muted);
   background: var(--bg-btn);
-  border: 1px solid var(--border-subtle);
+  border: none;
   transition: color 0.16s ease, background 0.16s ease, transform 0.16s ease;
 }
 
@@ -912,7 +910,7 @@ input {
   font-weight: 500;
   color: var(--text-secondary);
   background: var(--bg-btn);
-  border: 1px solid var(--border-subtle);
+  border: none;
   transition: all 0.18s var(--ease-spring);
 }
 
@@ -924,7 +922,6 @@ input {
 .pill-btn.active {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #050509;
-  border-color: transparent;
   font-weight: 700;
 }
 
@@ -942,15 +939,13 @@ input {
   font-weight: 600;
   color: var(--text-primary);
   background: var(--bg-btn);
-  border: 1px solid var(--border-subtle);
+  border: none;
   transition: all 0.2s var(--ease-spring);
 }
 
 .mood-pill:hover {
   background: var(--bg-btn-hover);
-  border-color: var(--accent);
   transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(139, 92, 246, 0.2);
 }
 
 /* Shelves & Card Grid */
@@ -1277,7 +1272,7 @@ input {
   padding: 6px 12px;
   border-radius: 999px;
   background: var(--bg-btn);
-  border: 1px solid var(--border-subtle);
+  border: none;
   transition: color 0.16s ease, background 0.16s ease;
 }
 
@@ -1295,9 +1290,11 @@ input {
   display: grid;
   grid-template-columns: 1fr 1.4fr 1fr;
   align-items: center;
+  height: var(--player-height);
   padding: 0 24px;
   background: #0b0b0e;
   border-top: 1px solid var(--border-subtle);
+  animation: viewEnter 0.25s var(--ease-spring) both;
 }
 
 .player-now {
