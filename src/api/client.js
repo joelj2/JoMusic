@@ -1,4 +1,16 @@
-const API_BASE = '/api';
+const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+const DEFAULT_NATIVE_API = import.meta.env.VITE_API_URL || 'http://192.168.1.9:3001/api';
+
+function getApiBase() {
+  if (!isNative) return '/api';
+  try {
+    const saved = localStorage.getItem('jomusic_api_url');
+    if (saved) return saved.replace(/\/+$/, '');
+  } catch {}
+  return DEFAULT_NATIVE_API;
+}
+
+const API_BASE = getApiBase();
 
 async function request(path) {
   const res = await fetch(`${API_BASE}${path}`);

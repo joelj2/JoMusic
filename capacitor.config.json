@@ -1,0 +1,12 @@
+{
+  "appId": "com.jomusic.app",
+  "appName": "JoMusic",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
