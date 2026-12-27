@@ -41,7 +41,7 @@ export function PlayerProvider({ children }) {
   const ytContainerRef = useRef(null);
   const ytPlayerRef = useRef(null);
   const ytReadyRef = useRef(false);
-  const audioRef = useRef(new Audio());
+  const audioRef = useRef(null);
   const usingFallbackRef = useRef(true);
   const pendingVideoIdRef = useRef(null);
   const playNextRef = useRef(null);
@@ -533,6 +533,7 @@ export function PlayerProvider({ children }) {
       }}
     >
       {children}
+      <audio ref={audioRef} playsInline preload="auto" style={{ display: 'none' }} />
       <div
         aria-hidden="true"
         style={{
