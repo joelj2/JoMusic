@@ -179,69 +179,82 @@ async function pipeStreamRange(url, start, end, res, isAborted) {
 }
 
 app.get('/api/stream/:videoId', async (req, res) => {
+  if (!ffmpegPath) {
+    return res.status(500).json({ error: 'ffmpeg binary not available' });
+  }
+
   let aborted = false;
+  let nodeReadable = null;
+  let ffmpeg = null;
+
   req.on('close', () => {
     aborted = true;
+    nodeReadable?.destroy();
+    ffmpeg?.kill('SIGKILL');
   });
 
   try {
-    const { url, mimeType, contentLength } = await resolveAudioStream(req.params.videoId);
-    const cleanMime = mimeType.split(';')[0];
+    const resolved = await resolveAudioStream(req.params.videoId);
+    const urlsToTry = [resolved.url, ...(resolved.fallbacks || []).map((f) => f.url)].filter(Boolean);
 
-    let totalLength = contentLength;
-    if (!totalLength) {
-      // Probe first byte to discover total length
-      const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } });
-      const cr = probe.headers.get('content-range');
-      const match = cr && cr.match(/\/(\d+)$/);
-      if (match) totalLength = Number(match[1]);
+    let upstream = null;
+    for (const candidateUrl of urlsToTry) {
+      const attempt = await fetch(candidateUrl, {
+        headers: {
+          Origin: 'https://music.youtube.com',
+          Referer: 'https://music.youtube.com/',
+        },
+      });
+      if (attempt.ok && attempt.body) {
+        upstream = attempt;
+        break;
+      }
     }
 
-    const rangeHeader = req.headers.range;
-    res.setHeader('Content-Type', cleanMime);
-    res.setHeader('Accept-Ranges', 'bytes');
-
-    if (rangeHeader && totalLength) {
-      const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
-      const start = match ? Number(match[1]) : 0;
-      const requestedEnd = match && match[2] ? Math.min(Number(match[2]), totalLength - 1) : totalLength - 1;
-
-      if (start >= totalLength || start > requestedEnd) {
-        res.status(416).setHeader('Content-Range', `bytes */${totalLength}`);
-        return res.end();
-      }
-
-      res.status(206);
-      res.setHeader('Content-Range', `bytes ${start}-${requestedEnd}/${totalLength}`);
-      res.setHeader('Content-Length', requestedEnd - start + 1);
-
-      let offset = start;
-      while (offset <= requestedEnd && !aborted && !res.writableEnded) {
-        const chunkEnd = Math.min(offset + CHUNK_SIZE - 1, requestedEnd);
-        await pipeStreamRange(url, offset, chunkEnd, res, () => aborted);
-        offset = chunkEnd + 1;
-      }
-      if (!res.writableEnded) res.end();
-      return;
+    if (!upstream) {
+      return res.status(502).json({ error: 'No playable audio format found' });
     }
 
-    // No Range header: stream full audio sequentially in bounded chunks
+    const seekSeconds = Math.max(0, Number(req.query.t) || 0);
+
+    // Stream pure audio/mpeg (no video track) so mobile browsers allow background playback
     res.status(200);
-    if (totalLength) {
-      res.setHeader('Content-Length', totalLength);
-    }
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'no-store');
 
-    let offset = 0;
-    const limit = totalLength || Infinity;
-    while (offset < limit && !aborted && !res.writableEnded) {
-      const end = totalLength
-        ? Math.min(offset + CHUNK_SIZE - 1, totalLength - 1)
-        : offset + CHUNK_SIZE - 1;
-      await pipeStreamRange(url, offset, end, res, () => aborted);
-      offset = end + 1;
-      if (!totalLength) break;
-    }
-    if (!res.writableEnded) res.end();
+    const args = [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      'pipe:0',
+      ...(seekSeconds > 0 ? ['-ss', String(seekSeconds)] : []),
+      '-vn',
+      '-acodec',
+      'libmp3lame',
+      '-b:a',
+      '256k',
+      '-f',
+      'mp3',
+      'pipe:1',
+    ];
+
+    ffmpeg = spawn(ffmpegPath, args);
+    nodeReadable = Readable.fromWeb(upstream.body);
+    nodeReadable.on('error', () => {});
+    ffmpeg.stdin.on('error', () => {});
+
+    nodeReadable.pipe(ffmpeg.stdin);
+    ffmpeg.stdout.pipe(res);
+
+    ffmpeg.on('error', (err) => {
+      console.error('ffmpeg stream error:', err.message);
+      if (!res.writableEnded) res.end();
+    });
+
+    ffmpeg.on('close', () => {
+      if (!aborted && !res.writableEnded) res.end();
+    });
   } catch (err) {
     console.error('Error /api/stream:', err.message);
     if (!res.headersSent) {

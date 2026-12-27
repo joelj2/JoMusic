@@ -45,7 +45,12 @@ export function PlayerProvider({ children }) {
   const usingFallbackRef = useRef(true);
   const pendingVideoIdRef = useRef(null);
   const playNextRef = useRef(null);
+  const playPrevRef = useRef(null);
+  const togglePlayRef = useRef(null);
+  const seekRef = useRef(null);
+  const currentTrackRef = useRef(null);
   const activeVideoIdRef = useRef(null);
+  const seekOffsetRef = useRef(0);
 
   const [currentTrack, setCurrentTrack] = useState(null);
   const [queue, setQueue] = useState([]);
@@ -101,12 +106,13 @@ export function PlayerProvider({ children }) {
   );
 
   const startPlayback = useCallback(
-    (videoId) => {
+    (videoId, trackObj = null) => {
       activeVideoIdRef.current = videoId;
+      seekOffsetRef.current = 0;
       setIsBuffering(true);
       setPlaybackError(null);
       setCurrentTime(0);
-      setDuration(0);
+      setDuration(trackObj?.durationSeconds || 0);
 
       // Stop any active IFrame playback
       try {
@@ -220,7 +226,7 @@ export function PlayerProvider({ children }) {
       const normalized = { ...track, videoId };
       setCurrentTrack(normalized);
       recordRecent(normalized);
-      startPlayback(videoId);
+      startPlayback(videoId, normalized);
 
       if (Array.isArray(customQueue) && customQueue.length > 0) {
         const playable = customQueue.filter((t) => t.videoId || t.type === 'song' || t.type === 'video');
@@ -299,7 +305,7 @@ export function PlayerProvider({ children }) {
               setQueueIndex(queue.length);
               setCurrentTrack(normalized);
               recordRecent(normalized);
-              startPlayback(videoId);
+              startPlayback(videoId, normalized);
             } else {
               setIsPlaying(false);
             }
@@ -319,7 +325,7 @@ export function PlayerProvider({ children }) {
       const normalized = { ...nextTrack, videoId };
       setCurrentTrack(normalized);
       recordRecent(normalized);
-      startPlayback(videoId);
+      startPlayback(videoId, normalized);
     }
   }, [queue, queueIndex, repeat, shuffle, currentTrack, recordRecent, startPlayback]);
 
@@ -347,7 +353,7 @@ export function PlayerProvider({ children }) {
       const normalized = { ...prevTrack, videoId };
       setCurrentTrack(normalized);
       recordRecent(normalized);
-      startPlayback(videoId);
+      startPlayback(videoId, normalized);
     }
   }, [currentTrack, currentTime, queue, queueIndex, recordRecent, startPlayback]);
 
@@ -355,31 +361,62 @@ export function PlayerProvider({ children }) {
     const target = Math.max(0, Number(seconds) || 0);
     setCurrentTime(target);
     if (usingFallbackRef.current) {
-      audioRef.current.currentTime = target;
+      const vid = activeVideoIdRef.current;
+      if (!vid || !audioRef.current) return;
+      seekOffsetRef.current = target;
+      setIsBuffering(true);
+      audioRef.current.src = api.getStreamUrl(vid, target);
+      audioRef.current.load();
+      audioRef.current
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+          setIsBuffering(false);
+        })
+        .catch(() => setIsBuffering(false));
     } else if (ytReadyRef.current && ytPlayerRef.current) {
       ytPlayerRef.current.seekTo(target, true);
     }
   }, []);
 
-  // Media Session API for mobile background playback & lock-screen controls
-  useEffect(() => {
-    if (!('mediaSession' in navigator) || !currentTrack) return;
+  const syncMediaMetadata = useCallback((track) => {
+    if (!('mediaSession' in navigator) || !track) return;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentTrack.title || 'JoMusic',
-        artist: currentTrack.subtitle || 'YouTube Music',
-        album: currentTrack.album?.name || 'JoMusic',
-        artwork: currentTrack.thumbnail
-          ? [{ src: currentTrack.thumbnail, sizes: '512x512', type: 'image/jpeg' }]
+        title: track.title || 'JoMusic',
+        artist: track.subtitle || 'YouTube Music',
+        album: track.album?.name || 'JoMusic',
+        artwork: track.thumbnail
+          ? [
+              { src: track.thumbnail, sizes: '256x256', type: 'image/jpeg' },
+              { src: track.thumbnail, sizes: '512x512', type: 'image/jpeg' },
+            ]
           : [],
       });
     } catch {}
-  }, [currentTrack]);
+  }, []);
+
+  // Media Session API for mobile background playback & lock-screen controls
+  useEffect(() => {
+    currentTrackRef.current = currentTrack;
+    syncMediaMetadata(currentTrack);
+  }, [currentTrack, syncMediaMetadata]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
   }, [isPlaying]);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !duration || !Number.isFinite(duration)) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.min(Math.max(0, currentTime), duration),
+      });
+    } catch {}
+  }, [currentTime, duration]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -388,23 +425,25 @@ export function PlayerProvider({ children }) {
         navigator.mediaSession.setActionHandler(action, fn);
       } catch {}
     };
-    setHandler('play', () => {
-      if (!isPlaying) togglePlay();
-    });
-    setHandler('pause', () => {
-      if (isPlaying) togglePlay();
-    });
-    setHandler('previoustrack', () => playPrev());
-    setHandler('nexttrack', () => playNext());
+    setHandler('play', () => togglePlayRef.current?.());
+    setHandler('pause', () => togglePlayRef.current?.());
+    setHandler('previoustrack', () => playPrevRef.current?.());
+    setHandler('nexttrack', () => playNextRef.current?.());
     setHandler('seekto', (details) => {
-      if (typeof details.seekTime === 'number') seek(details.seekTime);
+      if (typeof details.seekTime === 'number') seekRef.current?.(details.seekTime);
     });
     return () => {
       for (const a of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto']) {
         setHandler(a, null);
       }
     };
-  }, [isPlaying, togglePlay, playPrev, playNext, seek]);
+  }, []);
+
+  useEffect(() => {
+    playPrevRef.current = playPrev;
+    togglePlayRef.current = togglePlay;
+    seekRef.current = seek;
+  }, [playPrev, togglePlay, seek]);
 
   const changeVolume = useCallback((val) => {
     const clamped = Math.max(0, Math.min(1, val));
@@ -454,13 +493,20 @@ export function PlayerProvider({ children }) {
   useEffect(() => {
     const audio = audioRef.current;
     const onTimeUpdate = () => {
-      if (usingFallbackRef.current) setCurrentTime(audio.currentTime || 0);
+      if (usingFallbackRef.current) {
+        setCurrentTime(seekOffsetRef.current + (audio.currentTime || 0));
+      }
     };
     const onDurationChange = () => {
-      if (usingFallbackRef.current) setDuration(audio.duration || 0);
+      if (usingFallbackRef.current && Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(seekOffsetRef.current + audio.duration);
+      }
     };
     const onPlay = () => {
-      if (usingFallbackRef.current) setIsPlaying(true);
+      if (usingFallbackRef.current) {
+        setIsPlaying(true);
+        syncMediaMetadata(currentTrackRef.current);
+      }
     };
     const onPause = () => {
       if (usingFallbackRef.current) setIsPlaying(false);

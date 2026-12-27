@@ -22,7 +22,8 @@ export const api = {
   getArtist: (id) => request(`/artist/${encodeURIComponent(id)}`),
   getUpNext: (videoId) => request(`/upnext/${encodeURIComponent(videoId)}`),
   getLyrics: (videoId) => request(`/lyrics/${encodeURIComponent(videoId)}`),
-  getStreamUrl: (videoId) => `${API_BASE}/stream/${encodeURIComponent(videoId)}`,
+  getStreamUrl: (videoId, startSeconds = 0) =>
+    `${API_BASE}/stream/${encodeURIComponent(videoId)}${startSeconds > 0 ? `?t=${Math.floor(startSeconds)}` : ''}`,
   getDownloadUrl: (videoId, track) => {
     const params = new URLSearchParams();
     if (track?.title) params.set('title', track.title);
