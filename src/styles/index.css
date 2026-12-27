@@ -1664,6 +1664,10 @@ input {
 }
 
 @media (max-width: 768px) {
+  html {
+    font-size: 13.5px;
+  }
+
   .app-shell {
     display: flex;
     flex-direction: column;
@@ -1686,22 +1690,23 @@ input {
   }
 
   .mobile-brand .brand-logo {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: none;
   }
 
   .sidebar {
     order: 3;
     flex-shrink: 0;
     width: 100%;
-    height: 58px;
+    height: 54px;
     flex-direction: row;
     align-items: center;
     justify-content: space-around;
     padding: 4px 6px;
-    border-right: none;
-    border-top: 1px solid var(--border-subtle);
+    border: none;
+    background: #0b0b0e;
   }
 
   .brand,
@@ -1738,7 +1743,14 @@ input {
   }
 
   .topbar {
-    padding: 12px 16px;
+    padding: 10px 14px;
+    border: none;
+  }
+
+  .search-input {
+    height: 38px;
+    font-size: 0.85rem;
+    border: none;
   }
 
   .topbar-actions {
@@ -1746,20 +1758,37 @@ input {
   }
 
   .language-bar {
-    padding: 8px 16px;
+    padding: 6px 14px;
+    border: none;
   }
 
   .content-scroll {
-    padding: 18px 16px 28px;
+    padding: 14px 14px 24px;
   }
 
   .page-title {
-    font-size: 1.5rem;
+    font-size: 1.25rem;
+  }
+
+  .page-subtitle {
+    font-size: 0.82rem;
+  }
+
+  .shelf-title {
+    font-size: 1.08rem;
+  }
+
+  .music-card,
+  .track-row,
+  .track-row.active,
+  .collection-hero,
+  .player-bar {
+    border: none;
   }
 
   .card-grid {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+    gap: 10px;
   }
 
   .collection-hero {
