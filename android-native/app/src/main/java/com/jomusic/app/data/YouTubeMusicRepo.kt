@@ -1,0 +1,165 @@
+package com.jomusic.app.data
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.net.URLEncoder
+
+data class ResolvedStream(
+    val audioUrl: String,
+    val extension: String,
+    val bitrate: Int,
+    val relatedTracks: List<Track>
+)
+
+object YouTubeMusicRepo {
+
+    private val yt = ServiceList.YouTube
+    private val http = OkHttpClient()
+
+    private fun extractVideoId(url: String): String {
+        val vMatch = Regex("[?&]v=([^&]+)").find(url)
+        if (vMatch != null) return vMatch.groupValues[1]
+        return url.substringAfterLast("/").substringBefore("?")
+    }
+
+    private fun bestThumb(item: StreamInfoItem): String {
+        return item.thumbnails.maxByOrNull { it.width }?.url ?: ""
+    }
+
+    private fun bestThumb(item: PlaylistInfoItem): String {
+        return item.thumbnails.maxByOrNull { it.width }?.url ?: ""
+    }
+
+    suspend fun searchSongs(query: String, filter: String = "music_songs"): List<Track> =
+        withContext(Dispatchers.IO) {
+            val extractor = yt.getSearchExtractor(query, listOf(filter), "")
+            extractor.fetchPage()
+            extractor.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .map { item ->
+                    Track(
+                        id = extractVideoId(item.url),
+                        url = item.url,
+                        title = item.name ?: "Untitled",
+                        artist = item.uploaderName ?: "",
+                        thumbnailUrl = bestThumb(item),
+                        durationSec = item.duration.coerceAtLeast(0L)
+                    )
+                }
+        }
+
+    suspend fun searchPlaylists(query: String): List<PlaylistCard> =
+        withContext(Dispatchers.IO) {
+            val extractor = yt.getSearchExtractor(query, listOf("music_playlists"), "")
+            extractor.fetchPage()
+            extractor.initialPage.items
+                .filterIsInstance<PlaylistInfoItem>()
+                .map { item ->
+                    PlaylistCard(
+                        url = item.url,
+                        title = item.name ?: "Playlist",
+                        subtitle = item.uploaderName ?: "YouTube Music",
+                        thumbnailUrl = bestThumb(item)
+                    )
+                }
+        }
+
+    suspend fun getPlaylistTracks(playlistUrl: String): List<Track> =
+        withContext(Dispatchers.IO) {
+            val info = PlaylistInfo.getInfo(yt, playlistUrl)
+            info.relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .map { item ->
+                    Track(
+                        id = extractVideoId(item.url),
+                        url = item.url,
+                        title = item.name ?: "Untitled",
+                        artist = item.uploaderName ?: "",
+                        thumbnailUrl = bestThumb(item),
+                        durationSec = item.duration.coerceAtLeast(0L)
+                    )
+                }
+        }
+
+    suspend fun getSuggestions(query: String): List<String> =
+        withContext(Dispatchers.IO) {
+            if (query.trim().length < 2) return@withContext emptyList()
+            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+            val url = "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=yt&q=$encoded"
+            val req = Request.Builder().url(url).build()
+            val body = http.newCall(req).execute().use { it.body?.string() ?: "" }
+            val start = body.indexOf('[')
+            val end = body.lastIndexOf(']')
+            if (start < 0 || end <= start) return@withContext emptyList()
+            val arr = JSONArray(body.substring(start, end + 1))
+            val items = arr.optJSONArray(1) ?: return@withContext emptyList()
+            buildList {
+                for (i in 0 until minOf(items.length(), 7)) {
+                    val text = items.optJSONArray(i)?.optString(0)
+                    if (!text.isNullOrBlank()) add(text)
+                }
+            }
+        }
+
+    suspend fun resolveStreamAndRadio(trackUrl: String): ResolvedStream =
+        withContext(Dispatchers.IO) {
+            val info = StreamInfo.getInfo(yt, trackUrl)
+            val bestAudio = info.audioStreams
+                .filter { !it.content.isNullOrBlank() }
+                .maxByOrNull { it.averageBitrate }
+                ?: throw IllegalStateException("No audio stream found for this track")
+
+            val ext = bestAudio.format?.suffix ?: "m4a"
+            val related = info.relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .map { item ->
+                    Track(
+                        id = extractVideoId(item.url),
+                        url = item.url,
+                        title = item.name ?: "Untitled",
+                        artist = item.uploaderName ?: "",
+                        thumbnailUrl = bestThumb(item),
+                        durationSec = item.duration.coerceAtLeast(0L)
+                    )
+                }
+
+            ResolvedStream(
+                audioUrl = bestAudio.content,
+                extension = ext,
+                bitrate = bestAudio.averageBitrate,
+                relatedTracks = related
+            )
+        }
+
+    suspend fun downloadTrackToDevice(context: Context, track: Track): String =
+        withContext(Dispatchers.IO) {
+            val resolved = resolveStreamAndRadio(track.url)
+            val rawName = if (track.artist.isNotBlank()) "${track.artist} - ${track.title}" else track.title
+            val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "").take(100).ifBlank { "track" }
+            val fileName = "$safeName.${resolved.extension}"
+
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val req = DownloadManager.Request(Uri.parse(resolved.audioUrl))
+                .setTitle(track.title)
+                .setDescription("Downloading audio (${resolved.bitrate} kbps)")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "JoMusic/$fileName")
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(true)
+
+            dm.enqueue(req)
+            fileName
+        }
+}

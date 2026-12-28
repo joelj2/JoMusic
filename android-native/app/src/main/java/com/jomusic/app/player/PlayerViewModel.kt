@@ -1,0 +1,333 @@
+package com.jomusic.app.player
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.jomusic.app.data.LANGUAGES
+import com.jomusic.app.data.LanguageOption
+import com.jomusic.app.data.PlaylistCard
+import com.jomusic.app.data.Track
+import com.jomusic.app.data.YouTubeMusicRepo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class PlayerViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs = application.getSharedPreferences("jomusic_prefs", Context.MODE_PRIVATE)
+    private var controller: MediaController? = null
+
+    private val _userName = MutableStateFlow(prefs.getString("user_name", "") ?: "")
+    val userName: StateFlow<String> = _userName.asStateFlow()
+
+    private val _selectedLang = MutableStateFlow(LANGUAGES.first())
+    val selectedLang: StateFlow<LanguageOption> = _selectedLang.asStateFlow()
+
+    private val _homePlaylists = MutableStateFlow<List<PlaylistCard>>(emptyList())
+    val homePlaylists: StateFlow<List<PlaylistCard>> = _homePlaylists.asStateFlow()
+
+    private val _homeTracks = MutableStateFlow<List<Track>>(emptyList())
+    val homeTracks: StateFlow<List<Track>> = _homeTracks.asStateFlow()
+
+    private val _loadingHome = MutableStateFlow(false)
+    val loadingHome: StateFlow<Boolean> = _loadingHome.asStateFlow()
+
+    private val _homeError = MutableStateFlow<String?>(null)
+    val homeError: StateFlow<String?> = _homeError.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _suggestions = MutableStateFlow<List<String>>(emptyList())
+    val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
+
+    private val _searchResults = MutableStateFlow<List<Track>>(emptyList())
+    val searchResults: StateFlow<List<Track>> = _searchResults.asStateFlow()
+
+    private val _searching = MutableStateFlow(false)
+    val searching: StateFlow<Boolean> = _searching.asStateFlow()
+
+    private val _openedPlaylistTitle = MutableStateFlow<String?>(null)
+    val openedPlaylistTitle: StateFlow<String?> = _openedPlaylistTitle.asStateFlow()
+
+    private val _openedPlaylistTracks = MutableStateFlow<List<Track>>(emptyList())
+    val openedPlaylistTracks: StateFlow<List<Track>> = _openedPlaylistTracks.asStateFlow()
+
+    private val _loadingPlaylist = MutableStateFlow(false)
+    val loadingPlaylist: StateFlow<Boolean> = _loadingPlaylist.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<Track>>(emptyList())
+    val queue: StateFlow<List<Track>> = _queue.asStateFlow()
+
+    private val _currentTrack = MutableStateFlow<Track?>(null)
+    val currentTrack: StateFlow<Track?> = _currentTrack.asStateFlow()
+
+    private val _isPlaying = MutableStateFlow(false)
+    val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val _isBuffering = MutableStateFlow(false)
+    val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
+
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _durationMs = MutableStateFlow(0L)
+    val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _likedIds = MutableStateFlow<Set<String>>(
+        prefs.getStringSet("liked_ids", emptySet()) ?: emptySet()
+    )
+    val likedIds: StateFlow<Set<String>> = _likedIds.asStateFlow()
+
+    private val _likedTracks = MutableStateFlow<List<Track>>(emptyList())
+    val likedTracks: StateFlow<List<Track>> = _likedTracks.asStateFlow()
+
+    init {
+        connectMediaController()
+        loadHomeFeed(_selectedLang.value)
+        startProgressPoller()
+    }
+
+    private fun connectMediaController() {
+        val app = getApplication<Application>()
+        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        val future = MediaController.Builder(app, token).buildAsync()
+        future.addListener({
+            val mc = future.get()
+            controller = mc
+            mc.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    _isPlaying.value = isPlaying
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    _isBuffering.value = playbackState == Player.STATE_BUFFERING
+                    if (playbackState == Player.STATE_ENDED) {
+                        playNextInQueue()
+                    }
+                }
+            })
+        }, ContextCompat.getMainExecutor(app))
+    }
+
+    private fun startProgressPoller() {
+        viewModelScope.launch {
+            while (true) {
+                controller?.let { mc ->
+                    if (mc.isPlaying || mc.playbackState == Player.STATE_READY) {
+                        _positionMs.value = mc.currentPosition.coerceAtLeast(0L)
+                        val d = mc.duration
+                        if (d > 0) _durationMs.value = d
+                    }
+                }
+                delay(350)
+            }
+        }
+    }
+
+    fun saveUserName(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        prefs.edit().putString("user_name", clean).apply()
+        _userName.value = clean
+    }
+
+    fun clearUserName() {
+        _userName.value = ""
+    }
+
+    fun clearStatus() {
+        _statusMessage.value = null
+    }
+
+    fun selectLanguage(lang: LanguageOption) {
+        _selectedLang.value = lang
+        loadHomeFeed(lang)
+    }
+
+    fun loadHomeFeed(lang: LanguageOption = _selectedLang.value) {
+        viewModelScope.launch {
+            _loadingHome.value = true
+            _homeError.value = null
+            try {
+                val playlists = YouTubeMusicRepo.searchPlaylists("${lang.queryPrefix} playlist")
+                val tracks = YouTubeMusicRepo.searchSongs(lang.queryPrefix)
+                _homePlaylists.value = playlists.take(12)
+                _homeTracks.value = tracks.take(20)
+            } catch (e: Exception) {
+                _homeError.value = e.message ?: "Failed to load music"
+            } finally {
+                _loadingHome.value = false
+            }
+        }
+    }
+
+    fun onSearchQueryChanged(q: String) {
+        _searchQuery.value = q
+        viewModelScope.launch {
+            if (q.trim().length < 2) {
+                _suggestions.value = emptyList()
+                return@launch
+            }
+            try {
+                _suggestions.value = YouTubeMusicRepo.getSuggestions(q)
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun runSearch(query: String = _searchQuery.value) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        _searchQuery.value = q
+        _suggestions.value = emptyList()
+        viewModelScope.launch {
+            _searching.value = true
+            try {
+                _searchResults.value = YouTubeMusicRepo.searchSongs(q)
+            } catch (e: Exception) {
+                _statusMessage.value = "Search failed: ${e.message}"
+            } finally {
+                _searching.value = false
+            }
+        }
+    }
+
+    fun openPlaylist(card: PlaylistCard) {
+        _openedPlaylistTitle.value = card.title
+        _openedPlaylistTracks.value = emptyList()
+        viewModelScope.launch {
+            _loadingPlaylist.value = true
+            try {
+                _openedPlaylistTracks.value = YouTubeMusicRepo.getPlaylistTracks(card.url)
+            } catch (e: Exception) {
+                _statusMessage.value = "Could not load playlist: ${e.message}"
+            } finally {
+                _loadingPlaylist.value = false
+            }
+        }
+    }
+
+    fun closePlaylist() {
+        _openedPlaylistTitle.value = null
+        _openedPlaylistTracks.value = emptyList()
+    }
+
+    fun playTrack(track: Track, customQueue: List<Track>? = null) {
+        _currentTrack.value = track
+        _isBuffering.value = true
+        _positionMs.value = 0L
+        _durationMs.value = track.durationSec * 1000L
+
+        viewModelScope.launch {
+            try {
+                val resolved = YouTubeMusicRepo.resolveStreamAndRadio(track.url)
+                val fullQueue = if (!customQueue.isNullOrEmpty()) {
+                    customQueue
+                } else {
+                    listOf(track) + resolved.relatedTracks.filter { it.id != track.id }
+                }
+                _queue.value = fullQueue
+
+                val extras = Bundle().apply { putString("track_id", track.id) }
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle("JoMusic")
+                    .setArtworkUri(if (track.thumbnailUrl.isNotBlank()) Uri.parse(track.thumbnailUrl) else null)
+                    .setExtras(extras)
+                    .build()
+
+                val mediaItem = MediaItem.Builder()
+                    .setMediaId(track.id)
+                    .setUri(resolved.audioUrl)
+                    .setMediaMetadata(metadata)
+                    .build()
+
+                controller?.let { mc ->
+                    mc.setMediaItem(mediaItem)
+                    mc.prepare()
+                    mc.play()
+                }
+            } catch (e: Exception) {
+                _isBuffering.value = false
+                _statusMessage.value = "Playback error: ${e.message}"
+            }
+        }
+    }
+
+    fun togglePlayPause() {
+        controller?.let { mc ->
+            if (mc.isPlaying) mc.pause() else mc.play()
+        }
+    }
+
+    fun seekTo(ms: Long) {
+        controller?.seekTo(ms.coerceAtLeast(0L))
+        _positionMs.value = ms.coerceAtLeast(0L)
+    }
+
+    fun playNextInQueue() {
+        val list = _queue.value
+        val cur = _currentTrack.value ?: return
+        val idx = list.indexOfFirst { it.id == cur.id }
+        if (idx >= 0 && idx + 1 < list.size) {
+            playTrack(list[idx + 1], list)
+        }
+    }
+
+    fun playPrevInQueue() {
+        val pos = _positionMs.value
+        if (pos > 3500L) {
+            seekTo(0L)
+            return
+        }
+        val list = _queue.value
+        val cur = _currentTrack.value ?: return
+        val idx = list.indexOfFirst { it.id == cur.id }
+        if (idx > 0) {
+            playTrack(list[idx - 1], list)
+        }
+    }
+
+    fun toggleLike(track: Track) {
+        val nextIds = _likedIds.value.toMutableSet()
+        val nextTracks = _likedTracks.value.toMutableList()
+        if (nextIds.contains(track.id)) {
+            nextIds.remove(track.id)
+            nextTracks.removeAll { it.id == track.id }
+        } else {
+            nextIds.add(track.id)
+            nextTracks.add(0, track)
+        }
+        _likedIds.value = nextIds
+        _likedTracks.value = nextTracks
+        prefs.edit().putStringSet("liked_ids", nextIds).apply()
+    }
+
+    fun downloadTrack(track: Track) {
+        viewModelScope.launch {
+            _statusMessage.value = "Starting download: ${track.title}"
+            try {
+                val file = YouTubeMusicRepo.downloadTrackToDevice(getApplication(), track)
+                _statusMessage.value = "Downloading to Downloads/JoMusic/$file"
+            } catch (e: Exception) {
+                _statusMessage.value = "Download failed: ${e.message}"
+            }
+        }
+    }
+}
