@@ -59,7 +59,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
 
     // NewPipeExtractor for standalone YouTube Music search, streams, and related tracks
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.4")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
 
     // OkHttp + Coil for networking & album art
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
