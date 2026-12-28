@@ -8,7 +8,7 @@ import { PlayerBar } from './components/PlayerBar.jsx';
 import { QueueLyricsDrawer } from './components/QueueLyricsDrawer.jsx';
 import { NowPlayingModal } from './components/NowPlayingModal.jsx';
 import { WelcomeScreen } from './components/WelcomeScreen.jsx';
-import { api } from './api/client.js';
+import { api, getApiBase, setApiBase } from './api/client.js';
 
 const USER_NAME_KEY = 'jomusic_user_name';
 
@@ -393,9 +393,37 @@ function JoMusicShell() {
               ) : feedError ? (
                 <div className="error-box">
                   <p>Could not load Home feed: {feedError}</p>
-                  <button className="pill-btn active" onClick={() => setSelectedLang((l) => l)}>
-                    Retry
-                  </button>
+                  <p style={{ fontSize: '0.8rem', opacity: 0.75 }}>
+                    API: {getApiBase()}
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button
+                      className="pill-btn active"
+                      onClick={() => {
+                        setFeedError(null);
+                        setHomeSections([]);
+                        setSelectedLang((l) => l);
+                        api
+                          .getHome(selectedLang)
+                          .then((res) => setHomeSections(res.sections || []))
+                          .catch((err) => setFeedError(err.message));
+                      }}
+                    >
+                      Retry
+                    </button>
+                    <button
+                      className="pill-btn"
+                      onClick={() => {
+                        const next = window.prompt('Enter API URL (e.g. https://jomusic.onrender.com/api or http://192.168.1.9:3001/api)', getApiBase());
+                        if (next !== null) {
+                          setApiBase(next);
+                          window.location.reload();
+                        }
+                      }}
+                    >
+                      Change Server URL
+                    </button>
+                  </div>
                 </div>
               ) : (
                 homeSections.map((section, idx) => (

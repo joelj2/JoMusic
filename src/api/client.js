@@ -1,7 +1,7 @@
 const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
 const DEFAULT_NATIVE_API = import.meta.env.VITE_API_URL || 'http://192.168.1.9:3001/api';
 
-function getApiBase() {
+export function getApiBase() {
   if (!isNative) return '/api';
   try {
     const saved = localStorage.getItem('jomusic_api_url');
@@ -10,10 +10,16 @@ function getApiBase() {
   return DEFAULT_NATIVE_API;
 }
 
-const API_BASE = getApiBase();
+export function setApiBase(url) {
+  const cleaned = String(url || '').trim().replace(/\/+$/, '');
+  try {
+    if (cleaned) localStorage.setItem('jomusic_api_url', cleaned);
+    else localStorage.removeItem('jomusic_api_url');
+  } catch {}
+}
 
 async function request(path) {
-  const res = await fetch(`${API_BASE}${path}`);
+  const res = await fetch(`${getApiBase()}${path}`);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -35,13 +41,13 @@ export const api = {
   getUpNext: (videoId) => request(`/upnext/${encodeURIComponent(videoId)}`),
   getLyrics: (videoId) => request(`/lyrics/${encodeURIComponent(videoId)}`),
   getStreamUrl: (videoId, startSeconds = 0) =>
-    `${API_BASE}/stream/${encodeURIComponent(videoId)}${startSeconds > 0 ? `?t=${Math.floor(startSeconds)}` : ''}`,
+    `${getApiBase()}/stream/${encodeURIComponent(videoId)}${startSeconds > 0 ? `?t=${Math.floor(startSeconds)}` : ''}`,
   getDownloadUrl: (videoId, track) => {
     const params = new URLSearchParams();
     if (track?.title) params.set('title', track.title);
     if (track?.subtitle) params.set('artist', track.subtitle);
     const qs = params.toString();
-    return `${API_BASE}/download/${encodeURIComponent(videoId)}${qs ? `?${qs}` : ''}`;
+    return `${getApiBase()}/download/${encodeURIComponent(videoId)}${qs ? `?${qs}` : ''}`;
   },
   downloadTrack: async (videoId, track) => {
     const url = api.getDownloadUrl(videoId, track);
