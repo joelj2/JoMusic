@@ -1,5 +1,5 @@
 const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
-const DEFAULT_NATIVE_API = import.meta.env.VITE_API_URL || 'http://192.168.1.9:3001/api';
+const DEFAULT_NATIVE_API = import.meta.env.VITE_API_URL || 'https://jomusic.onrender.com/api';
 
 export function getApiBase() {
   if (!isNative) return '/api';
