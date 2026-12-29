@@ -181,15 +181,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    if (playJob?.isActive == true) return
                     val track = _currentTrack.value
                     val nextFallback = currentFallbacks.removeFirstOrNull()
                     if (track != null && nextFallback != null) {
                         val resumeMs = _positionMs.value
+                        val extras = Bundle().apply {
+                            putString("track_id", track.id)
+                            putString("track_url", track.url)
+                            putBoolean("is_local", track.isLocal)
+                        }
                         val metadata = MediaMetadata.Builder()
                             .setTitle(track.title)
                             .setArtist(track.artist)
                             .setAlbumTitle("JoMusic")
                             .setArtworkUri(if (track.thumbnailUrl.isNotBlank()) Uri.parse(track.thumbnailUrl) else null)
+                            .setExtras(extras)
                             .build()
                         val item = MediaItem.Builder()
                             .setMediaId(track.id)
@@ -381,9 +388,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playTrack(track: Track, customQueue: List<Track>? = null) {
         playJob?.cancel()
+        currentFallbacks.clear()
         controller?.pause()
-        controller?.stop()
+        controller?.clearMediaItems()
 
+        val targetId = track.id
         _currentTrack.value = track
         _isPlaying.value = false
         _isBuffering.value = true
@@ -396,11 +405,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val fullQueue: List<Track>
 
                 if (track.isLocal) {
-                    currentFallbacks.clear()
                     streamUri = track.url
                     fullQueue = if (!customQueue.isNullOrEmpty()) customQueue else _localTracks.value.ifEmpty { listOf(track) }
                 } else {
                     val resolved = YouTubeMusicRepo.resolveStreamAndRadio(track.url)
+                    if (_currentTrack.value?.id != targetId) return@launch
                     currentFallbacks = resolved.fallbackUrls.toMutableList()
                     streamUri = resolved.audioUrl
                     fullQueue = if (!customQueue.isNullOrEmpty()) {
@@ -409,6 +418,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         listOf(track) + resolved.relatedTracks.filter { it.id != track.id }
                     }
                 }
+                if (_currentTrack.value?.id != targetId) return@launch
                 _queue.value = fullQueue
 
                 val extras = Bundle().apply {

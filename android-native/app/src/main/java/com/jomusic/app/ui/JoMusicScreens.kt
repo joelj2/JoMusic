@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -260,6 +261,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     var pendingDownloadTrack by remember { mutableStateOf<Track?>(null) }
 
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -385,7 +387,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                             label = "Home",
                             icon = Icons.Default.Home,
                             selected = activeTab == "home",
-                            onClick = { activeTab = "home"; vm.closePlaylist() }
+                            onClick = { focusManager.clearFocus(); activeTab = "home"; vm.closePlaylist() }
                         )
                         NavTabItem(
                             label = "Search",
@@ -397,13 +399,13 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                             label = "Local",
                             icon = Icons.Default.Folder,
                             selected = activeTab == "local",
-                            onClick = { activeTab = "local"; vm.closePlaylist() }
+                            onClick = { focusManager.clearFocus(); activeTab = "local"; vm.closePlaylist() }
                         )
                         NavTabItem(
                             label = "Liked",
                             icon = Icons.Default.Favorite,
                             selected = activeTab == "liked",
-                            onClick = { activeTab = "liked"; vm.closePlaylist() }
+                            onClick = { focusManager.clearFocus(); activeTab = "liked"; vm.closePlaylist() }
                         )
                     }
                 }
@@ -511,6 +513,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(if (selected) AccentWhite else GlassSurface)
                                 .clickable {
+                                    focusManager.clearFocus()
                                     vm.closePlaylist()
                                     vm.selectLanguage(lang)
                                     activeTab = "home"
