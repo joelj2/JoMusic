@@ -156,7 +156,7 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Made by Joel",
+                text = "Made by Jo",
                 color = TextSecondary.copy(alpha = 0.65f),
                 fontSize = 11.sp
             )
