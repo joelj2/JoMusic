@@ -18,6 +18,8 @@ import com.jomusic.app.data.LanguageOption
 import com.jomusic.app.data.PlaylistCard
 import com.jomusic.app.data.Track
 import com.jomusic.app.data.YouTubeMusicRepo
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,13 +101,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _likedTracks = MutableStateFlow<List<Track>>(loadSavedLikedTracks())
+    val likedTracks: StateFlow<List<Track>> = _likedTracks.asStateFlow()
+
     private val _likedIds = MutableStateFlow<Set<String>>(
-        prefs.getStringSet("liked_ids", emptySet()) ?: emptySet()
+        _likedTracks.value.map { it.id }.toSet()
     )
     val likedIds: StateFlow<Set<String>> = _likedIds.asStateFlow()
-
-    private val _likedTracks = MutableStateFlow<List<Track>>(emptyList())
-    val likedTracks: StateFlow<List<Track>> = _likedTracks.asStateFlow()
 
     private val _localTracks = MutableStateFlow<List<Track>>(emptyList())
     val localTracks: StateFlow<List<Track>> = _localTracks.asStateFlow()
@@ -375,6 +377,49 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun loadSavedLikedTracks(): List<Track> {
+        val raw = prefs.getString("liked_tracks_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    add(
+                        Track(
+                            id = obj.optString("id"),
+                            url = obj.optString("url"),
+                            title = obj.optString("title"),
+                            artist = obj.optString("artist"),
+                            thumbnailUrl = obj.optString("thumbnailUrl"),
+                            durationSec = obj.optLong("durationSec", 0L),
+                            isLocal = obj.optBoolean("isLocal", false)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveLikedTracks(tracks: List<Track>) {
+        val arr = JSONArray()
+        tracks.forEach { t ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", t.id)
+                    put("url", t.url)
+                    put("title", t.title)
+                    put("artist", t.artist)
+                    put("thumbnailUrl", t.thumbnailUrl)
+                    put("durationSec", t.durationSec)
+                    put("isLocal", t.isLocal)
+                }
+            )
+        }
+        prefs.edit().putString("liked_tracks_json", arr.toString()).apply()
+    }
+
     fun toggleLike(track: Track) {
         val nextIds = _likedIds.value.toMutableSet()
         val nextTracks = _likedTracks.value.toMutableList()
@@ -387,7 +432,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         _likedIds.value = nextIds
         _likedTracks.value = nextTracks
-        prefs.edit().putStringSet("liked_ids", nextIds).apply()
+        saveLikedTracks(nextTracks)
     }
 
     fun downloadTrack(track: Track) {
