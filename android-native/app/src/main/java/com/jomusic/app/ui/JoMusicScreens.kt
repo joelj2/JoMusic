@@ -1199,15 +1199,32 @@ private fun FullPlayerOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF141722),
-                        BgBase
+            .background(BgBase)
+    ) {
+        // Song-synced color backlight (only inside FullPlayerOverlay, zero list scroll lag)
+        if (track.thumbnailUrl.isNotBlank()) {
+            AsyncImage(
+                model = track.thumbnailUrl,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(75.dp),
+                contentScale = ContentScale.Crop,
+                alpha = if (isPlaying) 0.55f else 0.35f
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0x55000000),
+                            Color(0xCC07070A)
+                        )
                     )
                 )
-            )
-    ) {
+        )
 
         Column(
             modifier = Modifier
