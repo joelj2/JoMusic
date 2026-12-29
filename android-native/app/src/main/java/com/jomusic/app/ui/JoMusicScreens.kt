@@ -1,6 +1,8 @@
 package com.jomusic.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -83,6 +85,8 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(BgBase)
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -98,22 +102,22 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
                 painter = painterResource(id = R.drawable.logo),
                 contentDescription = "JoMusic",
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(54.dp)
                     .clip(RoundedCornerShape(14.dp)),
                 contentScale = ContentScale.Crop
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = "JoMusic",
                 color = TextPrimary,
-                fontSize = 26.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold
             )
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = { Text("Your name", color = TextSecondary) },
+                placeholder = { Text("Your name", color = TextSecondary, fontSize = 14.sp) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onSubmit(name) }),
@@ -141,11 +145,11 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(46.dp)
             ) {
-                Text("Continue", fontWeight = FontWeight.Bold)
+                Text("Continue", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -155,6 +159,7 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
 fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     var activeTab by remember { mutableStateOf("home") } // home | search | liked
     var fullPlayerOpen by remember { mutableStateOf(false) }
+    var pendingDownloadTrack by remember { mutableStateOf<Track?>(null) }
 
     val selectedLang by vm.selectedLang.collectAsState()
     val homePlaylists by vm.homePlaylists.collectAsState()
@@ -181,6 +186,16 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     val likedTracks by vm.likedTracks.collectAsState()
     val statusMessage by vm.statusMessage.collectAsState()
 
+    // Back button shrinks full player instead of minimizing the app
+    BackHandler(enabled = fullPlayerOpen) {
+        fullPlayerOpen = false
+    }
+
+    // Back button closes playlist detail before exiting
+    BackHandler(enabled = !fullPlayerOpen && openedPlaylistTitle != null) {
+        vm.closePlaylist()
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(statusMessage) {
         statusMessage?.let {
@@ -189,233 +204,297 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
         }
     }
 
-    Scaffold(
-        containerColor = BgBase,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            Column(modifier = Modifier.background(Color(0xFF0B0B0E))) {
-                AnimatedVisibility(
-                    visible = currentTrack != null,
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut()
+    Box(modifier = Modifier.fillMaxSize().background(BgBase)) {
+        Scaffold(
+            containerColor = BgBase,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0B0B0E))
+                        .navigationBarsPadding()
                 ) {
-                    currentTrack?.let { track ->
-                        MiniPlayerBar(
-                            track = track,
-                            isPlaying = isPlaying,
-                            isBuffering = isBuffering,
-                            positionMs = positionMs,
-                            durationMs = durationMs,
-                            onTogglePlay = { vm.togglePlayPause() },
-                            onNext = { vm.playNextInQueue() },
-                            onOpenFull = { fullPlayerOpen = true }
+                    AnimatedVisibility(
+                        visible = currentTrack != null,
+                        enter = slideInVertically { it } + fadeIn(),
+                        exit = slideOutVertically { it } + fadeOut()
+                    ) {
+                        currentTrack?.let { track ->
+                            MiniPlayerBar(
+                                track = track,
+                                isPlaying = isPlaying,
+                                isBuffering = isBuffering,
+                                positionMs = positionMs,
+                                durationMs = durationMs,
+                                onTogglePlay = { vm.togglePlayPause() },
+                                onNext = { vm.playNextInQueue() },
+                                onOpenFull = { fullPlayerOpen = true }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NavTabItem(
+                            label = "Home",
+                            icon = Icons.Default.Home,
+                            selected = activeTab == "home",
+                            onClick = { activeTab = "home"; vm.closePlaylist() }
+                        )
+                        NavTabItem(
+                            label = "Search",
+                            icon = Icons.Default.Search,
+                            selected = activeTab == "search",
+                            onClick = { activeTab = "search" }
+                        )
+                        NavTabItem(
+                            label = "Liked",
+                            icon = Icons.Default.Favorite,
+                            selected = activeTab == "liked",
+                            onClick = { activeTab = "liked" }
                         )
                     }
                 }
-
-                NavigationBar(
-                    containerColor = Color(0xFF0B0B0E),
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.height(60.dp)
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .background(BgBase)
+            ) {
+                // Top bar with logo + search
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    NavigationBarItem(
-                        selected = activeTab == "home",
-                        onClick = { activeTab = "home"; vm.closePlaylist() },
-                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                        label = { Text("Home", fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AccentWhite,
-                            selectedTextColor = AccentWhite,
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary,
-                            indicatorColor = BgSurface
-                        )
+                    Image(
+                        painter = painterResource(id = R.drawable.logo),
+                        contentDescription = "JoMusic",
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { activeTab = "home"; vm.closePlaylist() },
+                        contentScale = ContentScale.Crop
                     )
-                    NavigationBarItem(
-                        selected = activeTab == "search",
-                        onClick = { activeTab = "search" },
-                        icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                        label = { Text("Search", fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AccentWhite,
-                            selectedTextColor = AccentWhite,
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary,
-                            indicatorColor = BgSurface
-                        )
+                    Spacer(Modifier.width(10.dp))
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = {
+                            vm.onSearchQueryChanged(it)
+                            activeTab = "search"
+                        },
+                        placeholder = { Text("Search songs, artists...", color = TextSecondary, fontSize = 12.sp) },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(17.dp)) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { vm.onSearchQueryChanged("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { vm.runSearch() }),
+                        colors = TextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedContainerColor = BgSurface,
+                            unfocusedContainerColor = BgSurface,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        ),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
                     )
-                    NavigationBarItem(
-                        selected = activeTab == "liked",
-                        onClick = { activeTab = "liked" },
-                        icon = { Icon(Icons.Default.Favorite, contentDescription = "Liked") },
-                        label = { Text("Liked", fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AccentWhite,
-                            selectedTextColor = AccentWhite,
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary,
-                            indicatorColor = BgSurface
-                        )
+                }
+
+                // Language bar
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                ) {
+                    items(LANGUAGES) { lang ->
+                        val selected = selectedLang.id == lang.id && activeTab == "home"
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) AccentWhite else BgSurface)
+                                .clickable {
+                                    vm.closePlaylist()
+                                    vm.selectLanguage(lang)
+                                    activeTab = "home"
+                                }
+                                .padding(horizontal = 13.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = lang.label,
+                                color = if (selected) BgBase else TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                // Content area
+                if (openedPlaylistTitle != null) {
+                    PlaylistDetailView(
+                        title = openedPlaylistTitle ?: "",
+                        tracks = openedPlaylistTracks,
+                        loading = loadingPlaylist,
+                        currentTrack = currentTrack,
+                        likedIds = likedIds,
+                        onBack = { vm.closePlaylist() },
+                        onPlayTrack = { t -> vm.playTrack(t, openedPlaylistTracks) },
+                        onLike = { vm.toggleLike(it) },
+                        onDownload = { pendingDownloadTrack = it }
+                    )
+                } else when (activeTab) {
+                    "home" -> HomeView(
+                        userName = userName,
+                        playlists = homePlaylists,
+                        tracks = homeTracks,
+                        loading = loadingHome,
+                        error = homeError,
+                        currentTrack = currentTrack,
+                        likedIds = likedIds,
+                        onEditName = { vm.clearUserName() },
+                        onRetry = { vm.loadHomeFeed() },
+                        onOpenPlaylist = { vm.openPlaylist(it) },
+                        onPlayTrack = { t -> vm.playTrack(t) },
+                        onLike = { vm.toggleLike(it) },
+                        onDownload = { pendingDownloadTrack = it }
+                    )
+                    "search" -> SearchView(
+                        suggestions = suggestions,
+                        results = searchResults,
+                        searching = searching,
+                        currentTrack = currentTrack,
+                        likedIds = likedIds,
+                        onSelectSuggestion = { vm.runSearch(it) },
+                        onPlayTrack = { t -> vm.playTrack(t) },
+                        onLike = { vm.toggleLike(it) },
+                        onDownload = { pendingDownloadTrack = it }
+                    )
+                    "liked" -> LikedView(
+                        tracks = likedTracks,
+                        currentTrack = currentTrack,
+                        likedIds = likedIds,
+                        onPlayTrack = { t -> vm.playTrack(t, likedTracks) },
+                        onLike = { vm.toggleLike(it) },
+                        onDownload = { pendingDownloadTrack = it }
                     )
                 }
             }
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(BgBase)
+
+        // Animated Full-Screen Player Overlay (shrinks cleanly back to mini player)
+        AnimatedVisibility(
+            visible = fullPlayerOpen && currentTrack != null,
+            enter = slideInVertically(animationSpec = tween(260)) { it } + fadeIn(tween(200)),
+            exit = slideOutVertically(animationSpec = tween(240)) { it } + fadeOut(tween(180))
         ) {
-            // Top bar with logo + search
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.logo),
-                    contentDescription = "JoMusic",
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { activeTab = "home"; vm.closePlaylist() },
-                    contentScale = ContentScale.Crop
-                )
-                Spacer(Modifier.width(10.dp))
-                TextField(
-                    value = searchQuery,
-                    onValueChange = {
-                        vm.onSearchQueryChanged(it)
-                        activeTab = "search"
-                    },
-                    placeholder = { Text("Search songs, artists...", color = TextSecondary, fontSize = 13.sp) },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp)) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { vm.onSearchQueryChanged("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { vm.runSearch() }),
-                    colors = TextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedContainerColor = BgSurface,
-                        unfocusedContainerColor = BgSurface,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
-                    ),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+            currentTrack?.let { track ->
+                FullPlayerOverlay(
+                    track = track,
+                    queue = queue,
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    isLiked = likedIds.contains(track.id),
+                    likedIds = likedIds,
+                    onClose = { fullPlayerOpen = false },
+                    onTogglePlay = { vm.togglePlayPause() },
+                    onNext = { vm.playNextInQueue() },
+                    onPrev = { vm.playPrevInQueue() },
+                    onSeek = { vm.seekTo(it) },
+                    onLike = { vm.toggleLike(it) },
+                    onDownload = { pendingDownloadTrack = it },
+                    onPlayQueueTrack = { t -> vm.playTrack(t, queue) }
                 )
             }
+        }
 
-            // Language bar
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                items(LANGUAGES) { lang ->
-                    val selected = selectedLang.id == lang.id && activeTab == "home"
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (selected) AccentWhite else BgSurface)
-                            .clickable {
-                                vm.closePlaylist()
-                                vm.selectLanguage(lang)
-                                activeTab = "home"
-                            }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
+        // Download permission / confirmation dialog
+        pendingDownloadTrack?.let { trackToDownload ->
+            AlertDialog(
+                onDismissRequest = { pendingDownloadTrack = null },
+                containerColor = BgCard,
+                titleContentColor = TextPrimary,
+                textContentColor = TextSecondary,
+                title = {
+                    Text("Download Audio", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    Text(
+                        "Save \"${trackToDownload.title}\" in highest available quality to Downloads/JoMusic?",
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            vm.downloadTrack(trackToDownload)
+                            pendingDownloadTrack = null
+                        }
                     ) {
-                        Text(
-                            text = lang.label,
-                            color = if (selected) BgBase else TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        )
+                        Text("Download", color = AccentWhite, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDownloadTrack = null }) {
+                        Text("Cancel", color = TextSecondary)
                     }
                 }
-            }
-
-            // Content area
-            if (openedPlaylistTitle != null) {
-                PlaylistDetailView(
-                    title = openedPlaylistTitle ?: "",
-                    tracks = openedPlaylistTracks,
-                    loading = loadingPlaylist,
-                    currentTrack = currentTrack,
-                    likedIds = likedIds,
-                    onBack = { vm.closePlaylist() },
-                    onPlayTrack = { t -> vm.playTrack(t, openedPlaylistTracks) },
-                    onLike = { vm.toggleLike(it) },
-                    onDownload = { vm.downloadTrack(it) }
-                )
-            } else when (activeTab) {
-                "home" -> HomeView(
-                    userName = userName,
-                    playlists = homePlaylists,
-                    tracks = homeTracks,
-                    loading = loadingHome,
-                    error = homeError,
-                    currentTrack = currentTrack,
-                    likedIds = likedIds,
-                    onEditName = { vm.clearUserName() },
-                    onRetry = { vm.loadHomeFeed() },
-                    onOpenPlaylist = { vm.openPlaylist(it) },
-                    onPlayTrack = { t -> vm.playTrack(t) },
-                    onLike = { vm.toggleLike(it) },
-                    onDownload = { vm.downloadTrack(it) }
-                )
-                "search" -> SearchView(
-                    suggestions = suggestions,
-                    results = searchResults,
-                    searching = searching,
-                    currentTrack = currentTrack,
-                    likedIds = likedIds,
-                    onSelectSuggestion = { vm.runSearch(it) },
-                    onPlayTrack = { t -> vm.playTrack(t) }, // builds auto-radio queue
-                    onLike = { vm.toggleLike(it) },
-                    onDownload = { vm.downloadTrack(it) }
-                )
-                "liked" -> LikedView(
-                    tracks = likedTracks,
-                    currentTrack = currentTrack,
-                    likedIds = likedIds,
-                    onPlayTrack = { t -> vm.playTrack(t, likedTracks) },
-                    onLike = { vm.toggleLike(it) },
-                    onDownload = { vm.downloadTrack(it) }
-                )
-            }
+            )
         }
     }
+}
 
-    if (fullPlayerOpen && currentTrack != null) {
-        FullPlayerOverlay(
-            track = currentTrack!!,
-            queue = queue,
-            isPlaying = isPlaying,
-            isBuffering = isBuffering,
-            positionMs = positionMs,
-            durationMs = durationMs,
-            isLiked = likedIds.contains(currentTrack!!.id),
-            likedIds = likedIds,
-            onClose = { fullPlayerOpen = false },
-            onTogglePlay = { vm.togglePlayPause() },
-            onNext = { vm.playNextInQueue() },
-            onPrev = { vm.playPrevInQueue() },
-            onSeek = { vm.seekTo(it) },
-            onLike = { vm.toggleLike(it) },
-            onDownload = { vm.downloadTrack(it) },
-            onPlayQueueTrack = { t -> vm.playTrack(t, queue) }
+@Composable
+private fun NavTabItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) AccentWhite else TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = if (selected) AccentWhite else TextSecondary,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
     }
 }
@@ -437,24 +516,24 @@ private fun HomeView(
     onDownload: (Track) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 6.dp)
+                modifier = Modifier.padding(vertical = 4.dp)
             ) {
                 Text(
                     text = "${timeGreeting()}, $userName",
                     color = TextPrimary,
-                    fontSize = 20.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onEditName, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Change name", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                IconButton(onClick = onEditName, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Change name", tint = TextSecondary, modifier = Modifier.size(15.dp))
                 }
             }
         }
@@ -471,41 +550,41 @@ private fun HomeView(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(error, color = TextSecondary, fontSize = 13.sp)
+                    Text(error, color = TextSecondary, fontSize = 12.sp)
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = onRetry,
                         colors = ButtonDefaults.buttonColors(containerColor = AccentWhite, contentColor = BgBase)
-                    ) { Text("Retry") }
+                    ) { Text("Retry", fontSize = 12.sp) }
                 }
             }
         } else {
             if (playlists.isNotEmpty()) {
                 item {
-                    Text("Playlists", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Playlists", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(playlists) { pl ->
                             Column(
                                 modifier = Modifier
-                                    .width(136.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .width(128.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(BgCard)
                                     .clickable { onOpenPlaylist(pl) }
-                                    .padding(10.dp)
+                                    .padding(8.dp)
                             ) {
                                 AsyncImage(
                                     model = pl.thumbnailUrl,
                                     contentDescription = pl.title,
                                     modifier = Modifier
-                                        .size(116.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .size(112.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(BgSurface),
                                     contentScale = ContentScale.Crop
                                 )
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(6.dp))
                                 Text(pl.title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(pl.subtitle, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(pl.subtitle, color = TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -514,8 +593,8 @@ private fun HomeView(
 
             if (tracks.isNotEmpty()) {
                 item {
-                    Spacer(Modifier.height(6.dp))
-                    Text("Top Songs", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Top Songs", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 items(tracks) { track ->
                     TrackItemRow(
@@ -557,12 +636,12 @@ private fun SearchView(
                         .clip(RoundedCornerShape(10.dp))
                         .background(BgCard)
                         .clickable { onSelectSuggestion(sug) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(sug, color = TextPrimary, fontSize = 13.sp)
+                    Text(sug, color = TextPrimary, fontSize = 12.sp)
                 }
             }
         }
@@ -603,11 +682,11 @@ private fun LikedView(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Text("Liked Songs", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
+            Text("Liked Songs", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
         }
         if (tracks.isEmpty()) {
             item {
-                Text("Tap the heart icon on any song to save it here.", color = TextSecondary, fontSize = 13.sp)
+                Text("Tap the heart icon on any song to save it here.", color = TextSecondary, fontSize = 12.sp)
             }
         } else {
             items(tracks) { track ->
@@ -646,7 +725,7 @@ private fun PlaylistDetailView(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
-                Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (loading) {
@@ -685,24 +764,24 @@ private fun TrackItemRow(
             .clip(RoundedCornerShape(10.dp))
             .background(if (isActive) BgSurface else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
             model = track.thumbnailUrl,
             contentDescription = track.title,
             modifier = Modifier
-                .size(44.dp)
+                .size(42.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(BgCard),
             contentScale = ContentScale.Crop
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
                 color = if (isActive) AccentWhite else TextPrimary,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -715,15 +794,15 @@ private fun TrackItemRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Default.Download, contentDescription = "Download", tint = TextSecondary, modifier = Modifier.size(18.dp))
+        IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Default.Download, contentDescription = "Download", tint = TextSecondary, modifier = Modifier.size(16.dp))
         }
-        IconButton(onClick = onLike, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onLike, modifier = Modifier.size(32.dp)) {
             Icon(
                 if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 contentDescription = "Like",
                 tint = if (isLiked) AccentWhite else TextSecondary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -743,56 +822,60 @@ private fun MiniPlayerBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF101014))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF131318))
             .clickable(onClick = onOpenFull)
     ) {
-        val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-        LinearProgressIndicator(
-            progress = { progress },
-            color = AccentWhite,
-            trackColor = Color(0xFF23232A),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AsyncImage(
                 model = track.thumbnailUrl,
                 contentDescription = track.title,
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(38.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(BgSurface),
                 contentScale = ContentScale.Crop
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(track.title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, color = TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (isBuffering) {
-                CircularProgressIndicator(color = AccentWhite, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                CircularProgressIndicator(color = AccentWhite, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
             } else {
-                IconButton(onClick = onTogglePlay) {
+                IconButton(onClick = onTogglePlay, modifier = Modifier.size(34.dp)) {
                     Icon(
                         if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = "Play/Pause",
-                        tint = AccentWhite
+                        tint = AccentWhite,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
-            IconButton(onClick = onNext) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary)
+            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(20.dp))
             }
         }
+        val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+        LinearProgressIndicator(
+            progress = { progress },
+            color = AccentWhite,
+            trackColor = Color(0xFF23232C),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FullPlayerOverlay(
     track: Track,
@@ -818,25 +901,56 @@ private fun FullPlayerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(BgBase)
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 22.dp, vertical = 12.dp)
     ) {
+        // Header inside safe status bar area
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close", tint = TextPrimary, modifier = Modifier.size(28.dp))
+            IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = TextPrimary, modifier = Modifier.size(26.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { showQueue = false }) {
-                    Text("Playing", color = if (!showQueue) AccentWhite else TextSecondary, fontWeight = FontWeight.Bold)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(BgSurface)
+                    .padding(3.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (!showQueue) AccentWhite else Color.Transparent)
+                        .clickable { showQueue = false }
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        "Playing",
+                        color = if (!showQueue) BgBase else TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-                TextButton(onClick = { showQueue = true }) {
-                    Text("Up Next (${queue.size})", color = if (showQueue) AccentWhite else TextSecondary, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (showQueue) AccentWhite else Color.Transparent)
+                        .clickable { showQueue = true }
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        "Up Next (${queue.size})",
+                        color = if (showQueue) BgBase else TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
-            Spacer(Modifier.width(40.dp))
+            Spacer(Modifier.size(36.dp))
         }
 
         if (!showQueue) {
@@ -844,92 +958,140 @@ private fun FullPlayerOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Spacer(Modifier.weight(1f))
+
                 AsyncImage(
                     model = track.thumbnailUrl,
                     contentDescription = track.title,
                     modifier = Modifier
-                        .size(280.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .fillMaxWidth(0.76f)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(20.dp))
                         .background(BgCard),
                     contentScale = ContentScale.Crop
                 )
-                Spacer(Modifier.height(26.dp))
+
+                Spacer(Modifier.weight(0.9f))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(track.title, color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.height(4.dp))
-                        Text(track.artist, color = TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            track.title,
+                            color = TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            track.artist,
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    IconButton(onClick = { onDownload(track) }) {
-                        Icon(Icons.Default.Download, contentDescription = "Download", tint = TextSecondary)
+                    IconButton(onClick = { onDownload(track) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Download, contentDescription = "Download", tint = TextSecondary, modifier = Modifier.size(19.dp))
                     }
-                    IconButton(onClick = { onLike(track) }) {
+                    IconButton(onClick = { onLike(track) }, modifier = Modifier.size(36.dp)) {
                         Icon(
                             if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = "Like",
-                            tint = if (isLiked) AccentWhite else TextSecondary
+                            tint = if (isLiked) AccentWhite else TextSecondary,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
+
                 Spacer(Modifier.height(14.dp))
+
+                // Minimalist slim slider
                 val maxDur = durationMs.coerceAtLeast(1L).toFloat()
                 Slider(
                     value = positionMs.toFloat().coerceIn(0f, maxDur),
                     onValueChange = { onSeek(it.toLong()) },
                     valueRange = 0f..maxDur,
-                    colors = SliderDefaults.colors(
-                        thumbColor = AccentWhite,
-                        activeTrackColor = AccentWhite,
-                        inactiveTrackColor = BgSurface
-                    )
+                    thumb = {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(AccentWhite)
+                        )
+                    },
+                    track = { sliderState ->
+                        val fraction = (sliderState.value / maxDur).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(BgSurface)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction)
+                                    .fillMaxHeight()
+                                    .background(AccentWhite)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(formatMs(positionMs), color = TextSecondary, fontSize = 12.sp)
-                    Text(formatMs(durationMs), color = TextSecondary, fontSize = 12.sp)
+                    Text(formatMs(positionMs), color = TextSecondary, fontSize = 11.sp)
+                    Text(formatMs(durationMs), color = TextSecondary, fontSize = 11.sp)
                 }
-                Spacer(Modifier.height(18.dp))
+
+                Spacer(Modifier.height(16.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                    IconButton(onClick = onPrev, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = TextPrimary, modifier = Modifier.size(28.dp))
                     }
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(58.dp)
                             .clip(CircleShape)
                             .background(AccentWhite)
                             .clickable(onClick = onTogglePlay),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isBuffering) {
-                            CircularProgressIndicator(color = BgBase, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
+                            CircularProgressIndicator(color = BgBase, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                         } else {
                             Icon(
                                 if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = "Play/Pause",
                                 tint = BgBase,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                    IconButton(onClick = onNext, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(28.dp))
                     }
                 }
+
+                Spacer(Modifier.weight(0.5f))
             }
         } else {
+            Spacer(Modifier.height(10.dp))
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
