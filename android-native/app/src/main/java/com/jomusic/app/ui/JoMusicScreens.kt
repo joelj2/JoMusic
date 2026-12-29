@@ -473,7 +473,10 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                                 textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
                                 cursorBrush = SolidColor(AccentWhite),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { vm.runSearch() }),
+                                keyboardActions = KeyboardActions(onSearch = {
+                                    focusManager.clearFocus()
+                                    vm.runSearch()
+                                }),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onFocusChanged { state ->
@@ -567,10 +570,16 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                         searching = searching,
                         currentTrack = currentTrack,
                         likedIds = likedIds,
-                        onSelectSuggestion = { vm.runSearch(it) },
+                        onSelectSuggestion = {
+                            focusManager.clearFocus()
+                            vm.runSearch(it)
+                        },
                         onRemoveHistory = { vm.removeSearchHistoryItem(it) },
                         onClearHistory = { vm.clearSearchHistory() },
-                        onPlayTrack = { t -> vm.playTrack(t) },
+                        onPlayTrack = { t ->
+                            focusManager.clearFocus()
+                            vm.playTrack(t)
+                        },
                         onLike = { vm.toggleLike(it) },
                         onDownload = { pendingDownloadTrack = it }
                     )

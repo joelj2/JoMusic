@@ -37,6 +37,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val prefs = application.getSharedPreferences("jomusic_prefs", Context.MODE_PRIVATE)
     private var controller: MediaController? = null
     private var playJob: Job? = null
+    private var suggestionJob: Job? = null
     private var currentFallbacks: MutableList<String> = mutableListOf()
 
     private val _userName = MutableStateFlow(prefs.getString("user_name", "") ?: "")
@@ -273,11 +274,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onSearchQueryChanged(q: String) {
         _searchQuery.value = q
-        viewModelScope.launch {
-            if (q.trim().length < 2) {
-                _suggestions.value = emptyList()
-                return@launch
-            }
+        suggestionJob?.cancel()
+        if (q.trim().length < 2) {
+            _suggestions.value = emptyList()
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            delay(180)
             try {
                 _suggestions.value = YouTubeMusicRepo.getSuggestions(q)
             } catch (_: Exception) {}
@@ -287,6 +290,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun runSearch(query: String = _searchQuery.value) {
         val q = query.trim()
         if (q.isEmpty()) return
+        suggestionJob?.cancel()
         _searchQuery.value = q
         _suggestions.value = emptyList()
         addToSearchHistory(q)
