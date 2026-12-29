@@ -242,7 +242,7 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Made by Joel",
+                text = "Made by Jo",
                 color = TextSecondary.copy(alpha = 0.7f),
                 fontSize = 11.sp
             )
@@ -324,6 +324,19 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(BgBase)) {
+        // Whole-app song-synced color backlight
+        currentTrack?.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { thumb ->
+            AsyncImage(
+                model = thumb,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(75.dp),
+                contentScale = ContentScale.Crop,
+                alpha = 0.28f
+            )
+        }
+
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -1385,27 +1398,39 @@ private fun FullPlayerOverlay(
                         valueRange = 0f..maxDur,
                         thumb = {
                             Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(AccentWhite)
-                            )
+                                modifier = Modifier.size(20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(AccentWhite)
+                                )
+                            }
                         },
                         track = { sliderState ->
                             val fraction = (sliderState.value / maxDur).coerceIn(0f, 1f)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .height(20.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(fraction)
-                                        .fillMaxHeight()
-                                        .background(AccentWhite)
-                                )
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .fillMaxHeight()
+                                            .background(AccentWhite)
+                                    )
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
