@@ -44,6 +44,7 @@ import com.jomusic.app.data.LANGUAGES
 import com.jomusic.app.data.PlaylistCard
 import com.jomusic.app.data.Track
 import com.jomusic.app.player.PlayerViewModel
+import com.jomusic.app.player.RepeatMode
 import java.util.Calendar
 
 private val BgBase = Color(0xFF08080A)
@@ -193,6 +194,8 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     val queue by vm.queue.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val likedTracks by vm.likedTracks.collectAsState()
+    val shuffleEnabled by vm.shuffleEnabled.collectAsState()
+    val repeatMode by vm.repeatMode.collectAsState()
     val statusMessage by vm.statusMessage.collectAsState()
 
     // Back button shrinks full player instead of minimizing the app
@@ -455,11 +458,15 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                     durationMs = durationMs,
                     isLiked = likedIds.contains(track.id),
                     likedIds = likedIds,
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
                     onClose = { fullPlayerOpen = false },
                     onTogglePlay = { vm.togglePlayPause() },
                     onNext = { vm.playNextInQueue() },
                     onPrev = { vm.playPrevInQueue() },
                     onSeek = { vm.seekTo(it) },
+                    onToggleShuffle = { vm.toggleShuffle() },
+                    onCycleRepeat = { vm.cycleRepeatMode() },
                     onLike = { vm.toggleLike(it) },
                     onDownload = { pendingDownloadTrack = it },
                     onPlayQueueTrack = { t -> vm.playTrack(t, queue) }
@@ -921,11 +928,15 @@ private fun FullPlayerOverlay(
     durationMs: Long,
     isLiked: Boolean,
     likedIds: Set<String>,
+    shuffleEnabled: Boolean,
+    repeatMode: RepeatMode,
     onClose: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
     onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onLike: (Track) -> Unit,
     onDownload: (Track) -> Unit,
     onPlayQueueTrack: (Track) -> Unit
@@ -1093,9 +1104,17 @@ private fun FullPlayerOverlay(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            Icons.Default.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (shuffleEnabled) AccentWhite else TextSecondary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     IconButton(onClick = onPrev, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = TextPrimary, modifier = Modifier.size(28.dp))
                     }
@@ -1120,6 +1139,14 @@ private fun FullPlayerOverlay(
                     }
                     IconButton(onClick = onNext, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(28.dp))
+                    }
+                    IconButton(onClick = onCycleRepeat, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                            contentDescription = "Repeat",
+                            tint = if (repeatMode != RepeatMode.OFF) AccentWhite else TextSecondary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 

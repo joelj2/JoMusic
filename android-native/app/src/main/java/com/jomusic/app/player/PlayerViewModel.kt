@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+enum class RepeatMode { OFF, ALL, ONE }
+
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("jomusic_prefs", Context.MODE_PRIVATE)
@@ -88,6 +90,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _durationMs = MutableStateFlow(0L)
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
 
+    private val _shuffleEnabled = MutableStateFlow(false)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
+
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
@@ -120,7 +128,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     _isBuffering.value = playbackState == Player.STATE_BUFFERING
                     if (playbackState == Player.STATE_ENDED) {
-                        playNextInQueue()
+                        if (_repeatMode.value == RepeatMode.ONE) {
+                            seekTo(0L)
+                            controller?.play()
+                        } else {
+                            playNextInQueue()
+                        }
                     }
                 }
             })
@@ -288,12 +301,35 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _positionMs.value = ms.coerceAtLeast(0L)
     }
 
+    fun toggleShuffle() {
+        _shuffleEnabled.value = !_shuffleEnabled.value
+    }
+
+    fun cycleRepeatMode() {
+        _repeatMode.value = when (_repeatMode.value) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+    }
+
     fun playNextInQueue() {
         val list = _queue.value
         val cur = _currentTrack.value ?: return
+        if (list.isEmpty()) return
+
+        if (_shuffleEnabled.value && list.size > 1) {
+            val candidates = list.filter { it.id != cur.id }
+            val next = candidates.randomOrNull() ?: list.first()
+            playTrack(next, list)
+            return
+        }
+
         val idx = list.indexOfFirst { it.id == cur.id }
         if (idx >= 0 && idx + 1 < list.size) {
             playTrack(list[idx + 1], list)
+        } else if (_repeatMode.value == RepeatMode.ALL) {
+            playTrack(list.first(), list)
         }
     }
 
