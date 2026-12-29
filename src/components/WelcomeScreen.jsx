@@ -64,6 +64,7 @@ export function WelcomeScreen({ initialName = '', onSubmit }) {
             <ArrowRight size={17} />
           </button>
         </form>
+        <p className="welcome-credit">Made by Joel</p>
       </div>
     </div>
   );

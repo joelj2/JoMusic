@@ -154,6 +154,12 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
                 Spacer(Modifier.width(6.dp))
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
             }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "Made by Joel",
+                color = TextSecondary.copy(alpha = 0.65f),
+                fontSize = 11.sp
+            )
         }
     }
 }
