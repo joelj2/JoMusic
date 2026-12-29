@@ -384,7 +384,7 @@ export function PlayerProvider({ children }) {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title || 'JoMusic',
-        artist: track.subtitle || 'YouTube Music',
+        artist: track.subtitle || 'JoMusic',
         album: track.album?.name || 'JoMusic',
         artwork: track.thumbnail
           ? [

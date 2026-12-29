@@ -1,9 +1,11 @@
 package com.jomusic.app.data
 
 import android.app.DownloadManager
+import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -70,7 +72,7 @@ object YouTubeMusicRepo {
                     PlaylistCard(
                         url = item.url,
                         title = item.name ?: "Playlist",
-                        subtitle = item.uploaderName ?: "YouTube Music",
+                        subtitle = item.uploaderName ?: "JoMusic",
                         thumbnailUrl = bestThumb(item)
                     )
                 }
@@ -161,5 +163,64 @@ object YouTubeMusicRepo {
 
             dm.enqueue(req)
             fileName
+        }
+
+    suspend fun scanLocalAudio(context: Context): List<Track> =
+        withContext(Dispatchers.IO) {
+            val tracks = mutableListOf<Track>()
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.ALBUM_ID
+            )
+            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000"
+            val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                null,
+                sortOrder
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val title = cursor.getString(titleCol) ?: "Unknown Track"
+                    val rawArtist = cursor.getString(artistCol)
+                    val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") "Local Audio" else rawArtist
+                    val durMs = cursor.getLong(durCol).coerceAtLeast(0L)
+                    val albumId = cursor.getLong(albumCol)
+
+                    val contentUri = ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id
+                    )
+                    val artUri = ContentUris.withAppendedId(
+                        Uri.parse("content://media/external/audio/albumart"),
+                        albumId
+                    )
+
+                    tracks.add(
+                        Track(
+                            id = "local_$id",
+                            url = contentUri.toString(),
+                            title = title,
+                            artist = artist,
+                            thumbnailUrl = artUri.toString(),
+                            durationSec = durMs / 1000L,
+                            isLocal = true
+                        )
+                    )
+                }
+            }
+            tracks
         }
 }

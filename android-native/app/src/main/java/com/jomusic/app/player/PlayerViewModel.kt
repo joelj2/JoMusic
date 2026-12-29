@@ -107,6 +107,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _likedTracks = MutableStateFlow<List<Track>>(emptyList())
     val likedTracks: StateFlow<List<Track>> = _likedTracks.asStateFlow()
 
+    private val _localTracks = MutableStateFlow<List<Track>>(emptyList())
+    val localTracks: StateFlow<List<Track>> = _localTracks.asStateFlow()
+
+    private val _loadingLocal = MutableStateFlow(false)
+    val loadingLocal: StateFlow<Boolean> = _loadingLocal.asStateFlow()
+
     init {
         connectMediaController()
         loadHomeFeed(_selectedLang.value)
@@ -242,6 +248,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _openedPlaylistTracks.value = emptyList()
     }
 
+    fun loadLocalTracks() {
+        viewModelScope.launch {
+            _loadingLocal.value = true
+            try {
+                _localTracks.value = YouTubeMusicRepo.scanLocalAudio(getApplication())
+            } catch (e: Exception) {
+                _statusMessage.value = "Could not scan local songs: ${e.message}"
+            } finally {
+                _loadingLocal.value = false
+            }
+        }
+    }
+
     fun playTrack(track: Track, customQueue: List<Track>? = null) {
         playJob?.cancel()
         controller?.pause()
@@ -255,11 +274,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         playJob = viewModelScope.launch {
             try {
-                val resolved = YouTubeMusicRepo.resolveStreamAndRadio(track.url)
-                val fullQueue = if (!customQueue.isNullOrEmpty()) {
-                    customQueue
+                val streamUri: String
+                val fullQueue: List<Track>
+
+                if (track.isLocal) {
+                    streamUri = track.url
+                    fullQueue = if (!customQueue.isNullOrEmpty()) customQueue else _localTracks.value.ifEmpty { listOf(track) }
                 } else {
-                    listOf(track) + resolved.relatedTracks.filter { it.id != track.id }
+                    val resolved = YouTubeMusicRepo.resolveStreamAndRadio(track.url)
+                    streamUri = resolved.audioUrl
+                    fullQueue = if (!customQueue.isNullOrEmpty()) {
+                        customQueue
+                    } else {
+                        listOf(track) + resolved.relatedTracks.filter { it.id != track.id }
+                    }
                 }
                 _queue.value = fullQueue
 
@@ -274,7 +302,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
                 val mediaItem = MediaItem.Builder()
                     .setMediaId(track.id)
-                    .setUri(resolved.audioUrl)
+                    .setUri(streamUri)
                     .setMediaMetadata(metadata)
                     .build()
 

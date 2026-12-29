@@ -16,6 +16,12 @@ class NewPipeDownloader private constructor() : Downloader() {
         .build()
 
     override fun execute(request: Request): Response {
+        val parsed = android.net.Uri.parse(request.url())
+        val scheme = parsed.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") {
+            throw IllegalArgumentException("Blocked unsupported URL scheme")
+        }
+
         val builder = okhttp3.Request.Builder()
             .url(request.url())
 

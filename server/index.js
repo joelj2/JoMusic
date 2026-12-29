@@ -27,7 +27,22 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+const VALID_VIDEO_ID = /^[A-Za-z0-9_-]{6,20}$/;
+function assertValidVideoId(videoId, res) {
+  if (!VALID_VIDEO_ID.test(String(videoId || ''))) {
+    res.status(400).json({ error: 'Invalid video ID' });
+    return false;
+  }
+  return true;
+}
 
 // Health check
 app.get('/api/health', (_req, res) => {
@@ -129,6 +144,7 @@ app.get('/api/artist/:id', async (req, res) => {
 });
 
 app.get('/api/upnext/:videoId', async (req, res) => {
+  if (!assertValidVideoId(req.params.videoId, res)) return;
   try {
     const data = await getUpNextQueue(req.params.videoId);
     res.json(data);
@@ -139,6 +155,7 @@ app.get('/api/upnext/:videoId', async (req, res) => {
 });
 
 app.get('/api/lyrics/:videoId', async (req, res) => {
+  if (!assertValidVideoId(req.params.videoId, res)) return;
   try {
     const data = await getTrackLyrics(req.params.videoId);
     res.json(data);
@@ -179,6 +196,7 @@ async function pipeStreamRange(url, start, end, res, isAborted) {
 }
 
 app.get('/api/stream/:videoId', async (req, res) => {
+  if (!assertValidVideoId(req.params.videoId, res)) return;
   if (!ffmpegPath) {
     return res.status(500).json({ error: 'ffmpeg binary not available' });
   }
@@ -267,6 +285,7 @@ app.get('/api/stream/:videoId', async (req, res) => {
 
 // Download track as 320kbps MP3 to user's device
 app.get('/api/download/:videoId', async (req, res) => {
+  if (!assertValidVideoId(req.params.videoId, res)) return;
   if (!ffmpegPath) {
     return res.status(500).type('text/plain').send('ffmpeg binary not available');
   }

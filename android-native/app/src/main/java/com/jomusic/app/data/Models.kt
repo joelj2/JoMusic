@@ -6,7 +6,8 @@ data class Track(
     val title: String,
     val artist: String,
     val thumbnailUrl: String,
-    val durationSec: Long = 0L
+    val durationSec: Long = 0L,
+    val isLocal: Boolean = false
 )
 
 data class PlaylistCard(

@@ -334,7 +334,7 @@ function JoMusicShell() {
           {/* <div className="topbar-actions">
             <div className="status-pill">
               <span className="status-dot" />
-              <span>YouTube Music Connected</span>
+              <span>JoMusic Connected</span>
             </div>
           </div> */}
         </header>
@@ -380,7 +380,7 @@ function JoMusicShell() {
                   </h1>
                   <p className="page-subtitle">
                     {selectedLang === 'all'
-                      ? 'Curated picks, trending tracks, and mixes from YouTube Music'
+                      ? 'Curated picks, trending tracks, and mixes from JoMusic'
                       : 'Playlists, top songs, and albums in your selected language'}
                   </p>
                 </div>
@@ -388,7 +388,7 @@ function JoMusicShell() {
               {loadingFeed ? (
                 <div className="loading-box">
                   <div className="spinner" />
-                  <span>Loading your YouTube Music feed...</span>
+                  <span>Loading your JoMusic feed...</span>
                 </div>
               ) : feedError ? (
                 <div className="error-box">
@@ -518,7 +518,7 @@ function JoMusicShell() {
               <div className="page-header">
                 <div>
                   <h1 className="page-title">
-                    {submittedQuery ? `Results for "${submittedQuery}"` : 'Search YouTube Music'}
+                    {submittedQuery ? `Results for "${submittedQuery}"` : 'Search JoMusic'}
                   </h1>
                 </div>
               </div>
@@ -538,7 +538,7 @@ function JoMusicShell() {
               {searching ? (
                 <div className="loading-box">
                   <div className="spinner" />
-                  <span>Searching YouTube Music...</span>
+                  <span>Searching JoMusic...</span>
                 </div>
               ) : searchError ? (
                 <div className="error-box">
