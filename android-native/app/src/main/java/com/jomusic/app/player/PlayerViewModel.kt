@@ -18,6 +18,7 @@ import com.jomusic.app.data.LanguageOption
 import com.jomusic.app.data.PlaylistCard
 import com.jomusic.app.data.Track
 import com.jomusic.app.data.YouTubeMusicRepo
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val prefs = application.getSharedPreferences("jomusic_prefs", Context.MODE_PRIVATE)
     private var controller: MediaController? = null
+    private var playJob: Job? = null
 
     private val _userName = MutableStateFlow(prefs.getString("user_name", "") ?: "")
     val userName: StateFlow<String> = _userName.asStateFlow()
@@ -228,12 +230,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun playTrack(track: Track, customQueue: List<Track>? = null) {
+        playJob?.cancel()
+        controller?.pause()
+        controller?.stop()
+
         _currentTrack.value = track
+        _isPlaying.value = false
         _isBuffering.value = true
         _positionMs.value = 0L
         _durationMs.value = track.durationSec * 1000L
 
-        viewModelScope.launch {
+        playJob = viewModelScope.launch {
             try {
                 val resolved = YouTubeMusicRepo.resolveStreamAndRadio(track.url)
                 val fullQueue = if (!customQueue.isNullOrEmpty()) {

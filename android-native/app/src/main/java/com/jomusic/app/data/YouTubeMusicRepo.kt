@@ -153,7 +153,7 @@ object YouTubeMusicRepo {
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val req = DownloadManager.Request(Uri.parse(resolved.audioUrl))
                 .setTitle(track.title)
-                .setDescription("Downloading audio (${resolved.bitrate} kbps)")
+                .setDescription("Downloading high-quality audio")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "JoMusic/$fileName")
                 .setAllowedOverMetered(true)
