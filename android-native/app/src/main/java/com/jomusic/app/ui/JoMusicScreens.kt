@@ -1,7 +1,9 @@
 package com.jomusic.app.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -305,6 +307,8 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     val loadingLocal by vm.loadingLocal.collectAsState()
     val shuffleEnabled by vm.shuffleEnabled.collectAsState()
     val repeatMode by vm.repeatMode.collectAsState()
+    val searchHistory by vm.searchHistory.collectAsState()
+    val availableUpdate by vm.availableUpdate.collectAsState()
     val statusMessage by vm.statusMessage.collectAsState()
 
     BackHandler(enabled = fullPlayerOpen) {
@@ -544,12 +548,16 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                         onDownload = { pendingDownloadTrack = it }
                     )
                     "search" -> SearchView(
+                        searchQuery = searchQuery,
+                        history = searchHistory,
                         suggestions = suggestions,
                         results = searchResults,
                         searching = searching,
                         currentTrack = currentTrack,
                         likedIds = likedIds,
                         onSelectSuggestion = { vm.runSearch(it) },
+                        onRemoveHistory = { vm.removeSearchHistoryItem(it) },
+                        onClearHistory = { vm.clearSearchHistory() },
                         onPlayTrack = { t -> vm.playTrack(t) },
                         onLike = { vm.toggleLike(it) },
                         onDownload = { pendingDownloadTrack = it }
@@ -638,6 +646,41 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                 dismissButton = {
                     TextButton(onClick = { pendingDownloadTrack = null }) {
                         Text("Cancel", color = TextSecondary)
+                    }
+                }
+            )
+        }
+
+        // In-app GitHub Release Update Dialog
+        availableUpdate?.let { update ->
+            AlertDialog(
+                onDismissRequest = { vm.dismissUpdate() },
+                containerColor = Color(0xFF14141B),
+                titleContentColor = TextPrimary,
+                textContentColor = TextSecondary,
+                title = {
+                    Text("Update Available (${update.latestVersion})", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    Text(
+                        if (update.notes.isNotBlank()) update.notes else "A newer version of JoMusic is ready to download.",
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
+                            context.startActivity(intent)
+                            vm.dismissUpdate()
+                        }
+                    ) {
+                        Text("Update", color = AccentWhite, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { vm.dismissUpdate() }) {
+                        Text("Later", color = TextSecondary)
                     }
                 }
             )
@@ -877,12 +920,16 @@ private fun LocalFolderView(
 
 @Composable
 private fun SearchView(
+    searchQuery: String,
+    history: List<String>,
     suggestions: List<String>,
     results: List<Track>,
     searching: Boolean,
     currentTrack: Track?,
     likedIds: Set<String>,
     onSelectSuggestion: (String) -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
     onPlayTrack: (Track) -> Unit,
     onLike: (Track) -> Unit,
     onDownload: (Track) -> Unit
@@ -892,6 +939,54 @@ private fun SearchView(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize().elasticOverscroll()
     ) {
+        if (searchQuery.isBlank() && history.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Recent Searches",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onClearHistory) {
+                        Text("Clear", color = TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+            items(history, key = { "hist_$it" }) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF111115))
+                        .clickable { onSelectSuggestion(item) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.History, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        item,
+                        color = TextPrimary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { onRemoveHistory(item) },
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = TextSecondary, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+
         if (suggestions.isNotEmpty()) {
             items(suggestions) { sug ->
                 Row(

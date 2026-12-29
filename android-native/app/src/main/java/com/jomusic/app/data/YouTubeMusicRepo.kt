@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -19,6 +20,12 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.net.URLEncoder
+
+data class AppUpdateInfo(
+    val latestVersion: String,
+    val downloadUrl: String,
+    val notes: String
+)
 
 data class ResolvedStream(
     val audioUrl: String,
@@ -273,4 +280,51 @@ object YouTubeMusicRepo {
             }
             tracks
         }
+
+    suspend fun checkLatestRelease(currentVersion: String): AppUpdateInfo? =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("https://api.github.com/repos/joelj2/JoMusic/releases/latest")
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            val body = http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@withContext null
+                res.body?.string() ?: return@withContext null
+            }
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name", "").removePrefix("v").trim()
+            if (tag.isBlank() || !isNewerVersion(tag, currentVersion.removePrefix("v").trim())) {
+                return@withContext null
+            }
+            val assets = json.optJSONArray("assets")
+            var apkUrl = "https://github.com/joelj2/JoMusic/releases/latest/download/JoMusic.apk"
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(i)
+                    val name = asset.optString("name", "")
+                    if (name.endsWith(".apk")) {
+                        apkUrl = asset.optString("browser_download_url", apkUrl)
+                        break
+                    }
+                }
+            }
+            AppUpdateInfo(
+                latestVersion = "v$tag",
+                downloadUrl = apkUrl,
+                notes = json.optString("body", "").take(220)
+            )
+        }
+
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        val lParts = latest.split(".").map { it.toIntOrNull() ?: 0 }
+        val cParts = current.split(".").map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(lParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val l = lParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (l > c) return true
+            if (l < c) return false
+        }
+        return false
+    }
 }

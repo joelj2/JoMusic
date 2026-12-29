@@ -14,6 +14,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.jomusic.app.BuildConfig
+import com.jomusic.app.data.AppUpdateInfo
 import com.jomusic.app.data.LANGUAGES
 import com.jomusic.app.data.LanguageOption
 import com.jomusic.app.data.PlaylistCard
@@ -117,10 +119,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _loadingLocal = MutableStateFlow(false)
     val loadingLocal: StateFlow<Boolean> = _loadingLocal.asStateFlow()
 
+    private val _searchHistory = MutableStateFlow<List<String>>(loadSearchHistory())
+    val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
     init {
         connectMediaController()
         loadHomeFeed(_selectedLang.value)
         startProgressPoller()
+        checkForUpdates()
     }
 
     private fun connectMediaController() {
@@ -249,6 +258,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (q.isEmpty()) return
         _searchQuery.value = q
         _suggestions.value = emptyList()
+        addToSearchHistory(q)
         viewModelScope.launch {
             _searching.value = true
             try {
@@ -259,6 +269,57 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 _searching.value = false
             }
         }
+    }
+
+    private fun loadSearchHistory(): List<String> {
+        val raw = prefs.getString("search_history_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until minOf(arr.length(), 10)) {
+                    val item = arr.optString(i)
+                    if (item.isNotBlank()) add(item)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveSearchHistory(list: List<String>) {
+        val arr = JSONArray()
+        list.take(10).forEach { arr.put(it) }
+        prefs.edit().putString("search_history_json", arr.toString()).apply()
+    }
+
+    private fun addToSearchHistory(query: String) {
+        val next = listOf(query) + _searchHistory.value.filterNot { it.equals(query, ignoreCase = true) }
+        val trimmed = next.take(10)
+        _searchHistory.value = trimmed
+        saveSearchHistory(trimmed)
+    }
+
+    fun removeSearchHistoryItem(query: String) {
+        val next = _searchHistory.value.filterNot { it == query }
+        _searchHistory.value = next
+        saveSearchHistory(next)
+    }
+
+    fun clearSearchHistory() {
+        _searchHistory.value = emptyList()
+        saveSearchHistory(emptyList())
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            try {
+                _availableUpdate.value = YouTubeMusicRepo.checkLatestRelease(BuildConfig.VERSION_NAME)
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun dismissUpdate() {
+        _availableUpdate.value = null
     }
 
     fun openPlaylist(card: PlaylistCard) {
