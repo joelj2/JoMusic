@@ -275,6 +275,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun onSearchQueryChanged(q: String) {
         _searchQuery.value = q
         suggestionJob?.cancel()
+        if (q.trim().isEmpty()) {
+            _suggestions.value = emptyList()
+            _searchResults.value = emptyList()
+            return
+        }
         if (q.trim().length < 2) {
             _suggestions.value = emptyList()
             return
