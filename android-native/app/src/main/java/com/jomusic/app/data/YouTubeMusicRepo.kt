@@ -21,6 +21,7 @@ import java.net.URLEncoder
 
 data class ResolvedStream(
     val audioUrl: String,
+    val fallbackUrls: List<String>,
     val extension: String,
     val bitrate: Int,
     val relatedTracks: List<Track>
@@ -104,9 +105,10 @@ object YouTubeMusicRepo {
             info.relatedItems
                 .filterIsInstance<StreamInfoItem>()
                 .map { item ->
+                    val vid = extractVideoId(item.url)
                     Track(
-                        id = extractVideoId(item.url),
-                        url = item.url,
+                        id = vid,
+                        url = "https://www.youtube.com/watch?v=$vid",
                         title = item.name ?: "Untitled",
                         artist = item.uploaderName ?: "",
                         thumbnailUrl = bestThumb(item),
@@ -149,35 +151,32 @@ object YouTubeMusicRepo {
             }
             val streamInfo = info ?: throw (lastErr ?: IllegalStateException("Failed to load track"))
 
-            val audioCandidates = streamInfo.audioStreams.filter { !it.content.isNullOrBlank() }
-            val m4aBest = audioCandidates
-                .filter { it.format == MediaFormat.M4A || it.format?.suffix == "m4a" }
-                .maxByOrNull { it.averageBitrate }
-            val anyAudioBest = audioCandidates.maxByOrNull { it.averageBitrate }
-            val bestStream = m4aBest ?: anyAudioBest
+            val audioCandidates = streamInfo.audioStreams
+                .filter { !it.content.isNullOrBlank() }
+                .sortedByDescending {
+                    val m4aBonus = if (it.format == MediaFormat.M4A || it.format?.suffix == "m4a") 100000 else 0
+                    m4aBonus + it.averageBitrate
+                }
+            val videoFallbacks = streamInfo.videoStreams
+                .filter { !it.content.isNullOrBlank() }
+                .map { it.content }
 
-            val streamUrl: String
-            val ext: String
-            val bitrate: Int
-            if (bestStream != null) {
-                streamUrl = bestStream.content
-                ext = bestStream.format?.suffix ?: "m4a"
-                bitrate = bestStream.averageBitrate
-            } else {
-                val fallbackVideo = streamInfo.videoStreams
-                    .firstOrNull { !it.content.isNullOrBlank() }
-                    ?: throw IllegalStateException("No playable audio stream found")
-                streamUrl = fallbackVideo.content
-                ext = fallbackVideo.format?.suffix ?: "mp4"
-                bitrate = 128
+            val allUrls = (audioCandidates.map { it.content } + videoFallbacks).distinct()
+            if (allUrls.isEmpty()) {
+                throw IllegalStateException("No playable audio stream found")
             }
+
+            val primary = audioCandidates.firstOrNull()
+            val ext = primary?.format?.suffix ?: "m4a"
+            val bitrate = primary?.averageBitrate ?: 128
 
             val related = streamInfo.relatedItems
                 .filterIsInstance<StreamInfoItem>()
                 .map { item ->
+                    val vid = extractVideoId(item.url)
                     Track(
-                        id = extractVideoId(item.url),
-                        url = item.url,
+                        id = vid,
+                        url = "https://www.youtube.com/watch?v=$vid",
                         title = item.name ?: "Untitled",
                         artist = item.uploaderName ?: "",
                         thumbnailUrl = bestThumb(item),
@@ -186,7 +185,8 @@ object YouTubeMusicRepo {
                 }
 
             ResolvedStream(
-                audioUrl = streamUrl,
+                audioUrl = allUrls.first(),
+                fallbackUrls = allUrls.drop(1),
                 extension = ext,
                 bitrate = bitrate,
                 relatedTracks = related

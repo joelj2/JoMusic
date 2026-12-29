@@ -35,6 +35,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val prefs = application.getSharedPreferences("jomusic_prefs", Context.MODE_PRIVATE)
     private var controller: MediaController? = null
     private var playJob: Job? = null
+    private var currentFallbacks: MutableList<String> = mutableListOf()
 
     private val _userName = MutableStateFlow(prefs.getString("user_name", "") ?: "")
     val userName: StateFlow<String> = _userName.asStateFlow()
@@ -147,9 +148,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    val track = _currentTrack.value
+                    val nextFallback = currentFallbacks.removeFirstOrNull()
+                    if (track != null && nextFallback != null) {
+                        val resumeMs = _positionMs.value
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist)
+                            .setAlbumTitle("JoMusic")
+                            .setArtworkUri(if (track.thumbnailUrl.isNotBlank()) Uri.parse(track.thumbnailUrl) else null)
+                            .build()
+                        val item = MediaItem.Builder()
+                            .setMediaId(track.id)
+                            .setUri(nextFallback)
+                            .setMediaMetadata(metadata)
+                            .build()
+                        controller?.let { mc ->
+                            mc.setMediaItem(item, resumeMs)
+                            mc.prepare()
+                            mc.play()
+                        }
+                        return
+                    }
                     _isBuffering.value = false
                     _isPlaying.value = false
-                    _statusMessage.value = "Playback failed (${error.errorCodeName}), skipping..."
+                    _statusMessage.value = "Could not play this track, skipping..."
                     playNextInQueue()
                 }
             })
@@ -288,10 +311,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val fullQueue: List<Track>
 
                 if (track.isLocal) {
+                    currentFallbacks.clear()
                     streamUri = track.url
                     fullQueue = if (!customQueue.isNullOrEmpty()) customQueue else _localTracks.value.ifEmpty { listOf(track) }
                 } else {
                     val resolved = YouTubeMusicRepo.resolveStreamAndRadio(track.url)
+                    currentFallbacks = resolved.fallbackUrls.toMutableList()
                     streamUri = resolved.audioUrl
                     fullQueue = if (!customQueue.isNullOrEmpty()) {
                         customQueue

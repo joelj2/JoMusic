@@ -298,8 +298,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     val currentTrack by vm.currentTrack.collectAsState()
     val isPlaying by vm.isPlaying.collectAsState()
     val isBuffering by vm.isBuffering.collectAsState()
-    val positionMs by vm.positionMs.collectAsState()
-    val durationMs by vm.durationMs.collectAsState()
     val queue by vm.queue.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val likedTracks by vm.likedTracks.collectAsState()
@@ -326,19 +324,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(BgBase)) {
-        // Subtle ambient iPhone-glass backdrop synced to current track art
-        currentTrack?.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { thumb ->
-            AsyncImage(
-                model = thumb,
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(90.dp),
-                contentScale = ContentScale.Crop,
-                alpha = 0.25f
-            )
-        }
-
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -359,8 +344,8 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                                 track = track,
                                 isPlaying = isPlaying,
                                 isBuffering = isBuffering,
-                                positionMs = positionMs,
-                                durationMs = durationMs,
+                                positionFlow = vm.positionMs,
+                                durationFlow = vm.durationMs,
                                 onTogglePlay = { vm.togglePlayPause() },
                                 onNext = { vm.playNextInQueue() },
                                 onOpenFull = { fullPlayerOpen = true }
@@ -591,8 +576,8 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                     queue = queue,
                     isPlaying = isPlaying,
                     isBuffering = isBuffering,
-                    positionMs = positionMs,
-                    durationMs = durationMs,
+                    positionFlow = vm.positionMs,
+                    durationFlow = vm.durationMs,
                     isLiked = likedIds.contains(track.id),
                     likedIds = likedIds,
                     shuffleEnabled = shuffleEnabled,
@@ -743,7 +728,7 @@ private fun HomeView(
                     Text("Playlists", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(playlists) { pl ->
+                        items(playlists, key = { it.url }) { pl ->
                             Column(
                                 modifier = Modifier
                                     .width(128.dp)
@@ -775,7 +760,7 @@ private fun HomeView(
                     Spacer(Modifier.height(4.dp))
                     Text("Top Songs", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
-                items(tracks) { track ->
+                items(tracks, key = { it.id }) { track ->
                     TrackItemRow(
                         track = track,
                         isActive = currentTrack?.id == track.id,
@@ -987,11 +972,27 @@ private fun PlaylistDetailView(
         modifier = Modifier.fillMaxSize().elasticOverscroll()
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
-                Text(title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (tracks.isNotEmpty()) {
+                    TextButton(onClick = { onPlayTrack(tracks.first()) }) {
+                        Text("Play All", color = AccentWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
         if (loading) {
@@ -1081,12 +1082,14 @@ private fun MiniPlayerBar(
     track: Track,
     isPlaying: Boolean,
     isBuffering: Boolean,
-    positionMs: Long,
-    durationMs: Long,
+    positionFlow: kotlinx.coroutines.flow.StateFlow<Long>,
+    durationFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onOpenFull: () -> Unit
 ) {
+    val positionMs by positionFlow.collectAsState()
+    val durationMs by durationFlow.collectAsState()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1150,8 +1153,8 @@ private fun FullPlayerOverlay(
     queue: List<Track>,
     isPlaying: Boolean,
     isBuffering: Boolean,
-    positionMs: Long,
-    durationMs: Long,
+    positionFlow: kotlinx.coroutines.flow.StateFlow<Long>,
+    durationFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     isLiked: Boolean,
     likedIds: Set<String>,
     shuffleEnabled: Boolean,
@@ -1168,6 +1171,9 @@ private fun FullPlayerOverlay(
     onPlayQueueTrack: (Track) -> Unit
 ) {
     var showQueue by remember { mutableStateOf(false) }
+    val positionMs by positionFlow.collectAsState()
+    val durationMs by durationFlow.collectAsState()
+    var dragPos by remember { mutableStateOf<Float?>(null) }
 
     // Running backlight sync animation
     val infiniteTransition = rememberInfiniteTransition(label = "backlight")
@@ -1193,32 +1199,15 @@ private fun FullPlayerOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgBase)
-    ) {
-        // Synced blurred album-art color backdrop
-        if (track.thumbnailUrl.isNotBlank()) {
-            AsyncImage(
-                model = track.thumbnailUrl,
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(85.dp),
-                contentScale = ContentScale.Crop,
-                alpha = 0.55f
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0x66000000),
-                            Color(0xCC07070A)
-                        )
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF141722),
+                        BgBase
                     )
                 )
-        )
+            )
+    ) {
 
         Column(
             modifier = Modifier
@@ -1368,9 +1357,14 @@ private fun FullPlayerOverlay(
                     Spacer(Modifier.height(12.dp))
 
                     val maxDur = durationMs.coerceAtLeast(1L).toFloat()
+                    val displayPos = dragPos ?: positionMs.toFloat().coerceIn(0f, maxDur)
                     Slider(
-                        value = positionMs.toFloat().coerceIn(0f, maxDur),
-                        onValueChange = { onSeek(it.toLong()) },
+                        value = displayPos,
+                        onValueChange = { dragPos = it },
+                        onValueChangeFinished = {
+                            dragPos?.let { onSeek(it.toLong()) }
+                            dragPos = null
+                        },
                         valueRange = 0f..maxDur,
                         thumb = {
                             Box(
@@ -1404,7 +1398,7 @@ private fun FullPlayerOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(formatMs(positionMs), color = TextSecondary, fontSize = 11.sp)
+                        Text(formatMs(displayPos.toLong()), color = TextSecondary, fontSize = 11.sp)
                         Text(formatMs(durationMs), color = TextSecondary, fontSize = 11.sp)
                     }
 
