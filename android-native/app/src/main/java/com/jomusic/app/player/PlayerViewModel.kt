@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -144,6 +145,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    _isBuffering.value = false
+                    _isPlaying.value = false
+                    _statusMessage.value = "Playback failed (${error.errorCodeName}), skipping..."
+                    playNextInQueue()
+                }
             })
         }, ContextCompat.getMainExecutor(app))
     }
@@ -221,7 +229,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _searching.value = true
             try {
-                _searchResults.value = YouTubeMusicRepo.searchSongs(q)
+                _searchResults.value = YouTubeMusicRepo.searchSongsAndVideos(q)
             } catch (e: Exception) {
                 _statusMessage.value = "Search failed: ${e.message}"
             } finally {

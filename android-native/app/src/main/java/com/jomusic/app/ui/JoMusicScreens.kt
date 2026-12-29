@@ -368,15 +368,13 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                         }
                     }
 
-                    // iPhone-style floating glass bottom navigation pill (borderless)
+                    // Minimal solid dark bottom navigation bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
                             .height(54.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(GlassDock)
-                            .padding(horizontal = 8.dp),
+                            .background(Color(0xFF0A0A0D))
+                            .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -660,8 +658,7 @@ private fun NavTabItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) GlassSurfaceStrong else Color.Transparent)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 5.dp)
     ) {
@@ -903,7 +900,7 @@ private fun SearchView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(GlassSurface)
+                        .background(Color(0xFF111115))
                         .clickable { onSelectSuggestion(sug) }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically

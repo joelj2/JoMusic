@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -60,6 +61,25 @@ object YouTubeMusicRepo {
                         durationSec = item.duration.coerceAtLeast(0L)
                     )
                 }
+        }
+
+    /**
+     * Searches both official music songs and music videos / YouTube tracks so
+     * songs uploaded as videos are also listed and played as audio-only.
+     */
+    suspend fun searchSongsAndVideos(query: String): List<Track> =
+        withContext(Dispatchers.IO) {
+            val combined = LinkedHashMap<String, Track>()
+            for (filter in listOf("music_songs", "music_videos", "videos")) {
+                try {
+                    val items = searchSongs(query, filter)
+                    for (t in items) {
+                        combined.putIfAbsent(t.id, t)
+                    }
+                    if (combined.size >= 25 && filter != "music_songs") break
+                } catch (_: Exception) {}
+            }
+            combined.values.toList()
         }
 
     suspend fun searchPlaylists(query: String): List<PlaylistCard> =
@@ -117,14 +137,42 @@ object YouTubeMusicRepo {
 
     suspend fun resolveStreamAndRadio(trackUrl: String): ResolvedStream =
         withContext(Dispatchers.IO) {
-            val info = StreamInfo.getInfo(yt, trackUrl)
-            val bestAudio = info.audioStreams
-                .filter { !it.content.isNullOrBlank() }
-                .maxByOrNull { it.averageBitrate }
-                ?: throw IllegalStateException("No audio stream found for this track")
+            var lastErr: Exception? = null
+            var info: StreamInfo? = null
+            for (attempt in 1..2) {
+                try {
+                    info = StreamInfo.getInfo(yt, trackUrl)
+                    break
+                } catch (e: Exception) {
+                    lastErr = e
+                }
+            }
+            val streamInfo = info ?: throw (lastErr ?: IllegalStateException("Failed to load track"))
 
-            val ext = bestAudio.format?.suffix ?: "m4a"
-            val related = info.relatedItems
+            val audioCandidates = streamInfo.audioStreams.filter { !it.content.isNullOrBlank() }
+            val m4aBest = audioCandidates
+                .filter { it.format == MediaFormat.M4A || it.format?.suffix == "m4a" }
+                .maxByOrNull { it.averageBitrate }
+            val anyAudioBest = audioCandidates.maxByOrNull { it.averageBitrate }
+            val bestStream = m4aBest ?: anyAudioBest
+
+            val streamUrl: String
+            val ext: String
+            val bitrate: Int
+            if (bestStream != null) {
+                streamUrl = bestStream.content
+                ext = bestStream.format?.suffix ?: "m4a"
+                bitrate = bestStream.averageBitrate
+            } else {
+                val fallbackVideo = streamInfo.videoStreams
+                    .firstOrNull { !it.content.isNullOrBlank() }
+                    ?: throw IllegalStateException("No playable audio stream found")
+                streamUrl = fallbackVideo.content
+                ext = fallbackVideo.format?.suffix ?: "mp4"
+                bitrate = 128
+            }
+
+            val related = streamInfo.relatedItems
                 .filterIsInstance<StreamInfoItem>()
                 .map { item ->
                     Track(
@@ -138,9 +186,9 @@ object YouTubeMusicRepo {
                 }
 
             ResolvedStream(
-                audioUrl = bestAudio.content,
+                audioUrl = streamUrl,
                 extension = ext,
-                bitrate = bestAudio.averageBitrate,
+                bitrate = bitrate,
                 relatedTracks = related
             )
         }
