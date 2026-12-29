@@ -173,12 +173,7 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF1B1D29), BgBase),
-                    radius = 1200f
-                )
-            )
+            .background(BgBase)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(24.dp),
@@ -187,9 +182,8 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(GlassSurface)
-                .border(1.dp, GlassBorder, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF111115))
                 .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -197,9 +191,8 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
                 painter = painterResource(id = R.drawable.logo),
                 contentDescription = "JoMusic",
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, GlassBorder, RoundedCornerShape(14.dp)),
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(14.dp)),
                 contentScale = ContentScale.Crop
             )
             Spacer(Modifier.height(14.dp))
@@ -220,10 +213,10 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = GlassSurface,
-                    unfocusedContainerColor = GlassSurface,
-                    focusedBorderColor = GlassBorder,
-                    unfocusedBorderColor = GlassBorder
+                    focusedContainerColor = Color(0xFF18181E),
+                    unfocusedContainerColor = Color(0xFF18181E),
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -235,7 +228,7 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentWhite,
                     contentColor = BgBase,
-                    disabledContainerColor = GlassSurface,
+                    disabledContainerColor = Color(0xFF18181E),
                     disabledContentColor = TextSecondary
                 ),
                 shape = RoundedCornerShape(14.dp),
@@ -375,7 +368,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                         }
                     }
 
-                    // iPhone-style floating glass bottom navigation pill
+                    // iPhone-style floating glass bottom navigation pill (borderless)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -383,7 +376,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                             .height(54.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(GlassDock)
-                            .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
                             .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
@@ -434,7 +426,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(9.dp))
-                            .border(1.dp, GlassBorder, RoundedCornerShape(9.dp))
                             .clickable { activeTab = "home"; vm.closePlaylist() },
                         contentScale = ContentScale.Crop
                     )
@@ -445,7 +436,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                             .height(40.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(GlassSurface)
-                            .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -511,7 +501,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(if (selected) AccentWhite else GlassSurface)
-                                .border(1.dp, if (selected) AccentWhite else GlassBorder, RoundedCornerShape(999.dp))
                                 .clickable {
                                     vm.closePlaylist()
                                     vm.selectLanguage(lang)
@@ -763,7 +752,6 @@ private fun HomeView(
                                     .width(128.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(GlassSurface)
-                                    .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
                                     .clickable { onOpenPlaylist(pl) }
                                     .padding(8.dp)
                             ) {
@@ -849,7 +837,6 @@ private fun LocalFolderView(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(GlassSurface)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -917,7 +904,6 @@ private fun SearchView(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(GlassSurface)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
                         .clickable { onSelectSuggestion(sug) }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1044,13 +1030,8 @@ private fun TrackItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isActive) GlassSurfaceStrong else GlassSurface.copy(alpha = 0.04f))
-            .border(
-                1.dp,
-                if (isActive) GlassBorder else Color.Transparent,
-                RoundedCornerShape(12.dp)
-            )
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isActive) Color(0xFF18181E) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1115,7 +1096,6 @@ private fun MiniPlayerBar(
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(GlassDock)
-            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
             .clickable(onClick = onOpenFull)
     ) {
         Row(
@@ -1263,7 +1243,6 @@ private fun FullPlayerOverlay(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(GlassSurface)
-                        .border(1.dp, GlassBorder, CircleShape)
                 ) {
                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = TextPrimary, modifier = Modifier.size(22.dp))
                 }
@@ -1272,7 +1251,6 @@ private fun FullPlayerOverlay(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(GlassSurface)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
                         .padding(3.dp)
                 ) {
                     Box(
@@ -1308,7 +1286,7 @@ private fun FullPlayerOverlay(
             }
 
             if (!showQueue) {
-                // Top ~Half of Page: Artwork + Running Sync Backlight Glow
+                // Top ~Half of Page: Artwork + Soft Radial Backlight Glow (no spinning square)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1316,21 +1294,17 @@ private fun FullPlayerOverlay(
                         .padding(horizontal = 28.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Running backlight aura
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.86f)
+                            .fillMaxWidth(0.95f)
                             .aspectRatio(1f)
-                            .rotate(if (isPlaying) haloRotation else 0f)
-                            .blur(34.dp)
-                            .clip(RoundedCornerShape(28.dp))
+                            .clip(CircleShape)
                             .background(
-                                Brush.sweepGradient(
+                                Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = if (isPlaying) haloPulse else 0.18f),
-                                        Color(0xFF7DD3FC).copy(alpha = if (isPlaying) haloPulse else 0.12f),
-                                        Color(0xFFA78BFA).copy(alpha = if (isPlaying) haloPulse else 0.12f),
-                                        Color.White.copy(alpha = if (isPlaying) haloPulse else 0.18f)
+                                        Color.White.copy(alpha = if (isPlaying) haloPulse * 0.45f else 0.14f),
+                                        Color(0xFF93C5FD).copy(alpha = if (isPlaying) haloPulse * 0.25f else 0.06f),
+                                        Color.Transparent
                                     )
                                 )
                             )
@@ -1343,20 +1317,18 @@ private fun FullPlayerOverlay(
                             .fillMaxWidth(0.82f)
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(22.dp))
-                            .border(1.dp, GlassBorder, RoundedCornerShape(22.dp))
                             .background(GlassSurface),
                         contentScale = ContentScale.Crop
                     )
                 }
 
-                // Bottom ~Half Glass Control Panel
+                // Bottom ~Half Glass Control Panel (borderless)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                         .clip(RoundedCornerShape(26.dp))
                         .background(GlassDock)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(26.dp))
                         .padding(horizontal = 20.dp, vertical = 20.dp)
                 ) {
                     Row(
