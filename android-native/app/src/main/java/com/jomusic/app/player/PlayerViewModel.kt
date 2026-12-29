@@ -139,6 +139,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         future.addListener({
             val mc = future.get()
             controller = mc
+
+            // Restore UI state if PlaybackService was already playing after app reopen
+            mc.currentMediaItem?.let { item ->
+                val meta = item.mediaMetadata
+                val extras = meta.extras
+                val restored = Track(
+                    id = item.mediaId,
+                    url = extras?.getString("track_url") ?: "https://www.youtube.com/watch?v=${item.mediaId}",
+                    title = meta.title?.toString() ?: "JoMusic",
+                    artist = meta.artist?.toString() ?: "",
+                    thumbnailUrl = meta.artworkUri?.toString() ?: "",
+                    durationSec = if (mc.duration > 0) mc.duration / 1000L else 0L,
+                    isLocal = extras?.getBoolean("is_local", false) ?: false
+                )
+                _currentTrack.value = restored
+                _isPlaying.value = mc.isPlaying
+                _isBuffering.value = mc.playbackState == Player.STATE_BUFFERING
+                _positionMs.value = mc.currentPosition.coerceAtLeast(0L)
+                if (mc.duration > 0) _durationMs.value = mc.duration
+                if (_queue.value.isEmpty()) {
+                    _queue.value = listOf(restored)
+                }
+            }
+
             mc.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _isPlaying.value = isPlaying
@@ -387,7 +411,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 _queue.value = fullQueue
 
-                val extras = Bundle().apply { putString("track_id", track.id) }
+                val extras = Bundle().apply {
+                    putString("track_id", track.id)
+                    putString("track_url", track.url)
+                    putBoolean("is_local", track.isLocal)
+                }
                 val metadata = MediaMetadata.Builder()
                     .setTitle(track.title)
                     .setArtist(track.artist)

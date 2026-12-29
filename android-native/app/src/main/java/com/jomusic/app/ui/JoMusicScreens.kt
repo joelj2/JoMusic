@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -463,6 +464,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                                 value = searchQuery,
                                 onValueChange = {
                                     vm.onSearchQueryChanged(it)
+                                    vm.closePlaylist()
                                     activeTab = "search"
                                 },
                                 singleLine = true,
@@ -470,7 +472,14 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                                 cursorBrush = SolidColor(AccentWhite),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { vm.runSearch() }),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) {
+                                            vm.closePlaylist()
+                                            activeTab = "search"
+                                        }
+                                    }
                             )
                         }
                         if (searchQuery.isNotEmpty()) {
