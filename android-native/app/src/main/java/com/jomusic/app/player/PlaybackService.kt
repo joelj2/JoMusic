@@ -30,14 +30,6 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         val httpFactory = OkHttpDataSource.Factory(okHttp)
-            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Origin" to "https://www.youtube.com",
-                    "Referer" to "https://www.youtube.com/"
-                )
-            )
-
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
 
         val player = ExoPlayer.Builder(this)

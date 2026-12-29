@@ -15,6 +15,7 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.net.URLEncoder
@@ -152,13 +153,14 @@ object YouTubeMusicRepo {
             val streamInfo = info ?: throw (lastErr ?: IllegalStateException("Failed to load track"))
 
             val audioCandidates = streamInfo.audioStreams
-                .filter { !it.content.isNullOrBlank() }
+                .filter { !it.content.isNullOrBlank() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+                .ifEmpty { streamInfo.audioStreams.filter { !it.content.isNullOrBlank() } }
                 .sortedByDescending {
                     val m4aBonus = if (it.format == MediaFormat.M4A || it.format?.suffix == "m4a") 100000 else 0
                     m4aBonus + it.averageBitrate
                 }
             val videoFallbacks = streamInfo.videoStreams
-                .filter { !it.content.isNullOrBlank() }
+                .filter { !it.content.isNullOrBlank() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
                 .map { it.content }
 
             val allUrls = (audioCandidates.map { it.content } + videoFallbacks).distinct()

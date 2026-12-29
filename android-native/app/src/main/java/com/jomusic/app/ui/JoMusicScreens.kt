@@ -1477,12 +1477,15 @@ private fun FullPlayerOverlay(
                         .elasticOverscroll(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(queue) { item ->
+                    items(queue, key = { it.id }) { item ->
                         TrackItemRow(
                             track = item,
                             isActive = item.id == track.id,
                             isLiked = likedIds.contains(item.id),
-                            onClick = { onPlayQueueTrack(item) },
+                            onClick = {
+                                onPlayQueueTrack(item)
+                                showQueue = false
+                            },
                             onLike = { onLike(item) },
                             onDownload = if (item.isLocal) null else { { onDownload(item) } }
                         )
