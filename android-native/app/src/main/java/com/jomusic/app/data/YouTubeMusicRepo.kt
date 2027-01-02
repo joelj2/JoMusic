@@ -338,6 +338,7 @@ object YouTubeMusicRepo {
             val req = Request.Builder()
                 .url("https://api.github.com/repos/joelj2/JoMusic/releases/latest")
                 .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "JoMusic-Android")
                 .build()
             val body = http.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return@withContext null

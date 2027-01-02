@@ -56,11 +56,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -579,74 +581,81 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                     }
                 }
 
-                // Content area
-                if (openedPlaylistTitle != null) {
-                    PlaylistDetailView(
-                        title = openedPlaylistTitle ?: "",
-                        tracks = openedPlaylistTracks,
-                        loading = loadingPlaylist,
-                        currentTrack = currentTrack,
-                        likedIds = likedIds,
-                        onBack = { vm.closePlaylist() },
-                        onPlayTrack = { t -> vm.playTrack(t, openedPlaylistTracks) },
-                        onLike = { vm.toggleLike(it) },
-                        onDownload = { pendingDownloadTrack = it }
-                    )
-                } else when (activeTab) {
-                    "home" -> HomeView(
-                        userName = userName,
-                        playlists = homePlaylists,
-                        tracks = homeTracks,
-                        loading = loadingHome,
-                        error = homeError,
-                        currentTrack = currentTrack,
-                        likedIds = likedIds,
-                        onRetry = { vm.loadHomeFeed() },
-                        onOpenPlaylist = { vm.openPlaylist(it) },
-                        onPlayTrack = { t -> vm.playTrack(t) },
-                        onLike = { vm.toggleLike(it) },
-                        onDownload = { pendingDownloadTrack = it }
-                    )
-                    "search" -> SearchView(
-                        searchQuery = searchQuery,
-                        history = searchHistory,
-                        suggestions = suggestions,
-                        results = searchResults,
-                        searching = searching,
-                        currentTrack = currentTrack,
-                        likedIds = likedIds,
-                        onSelectSuggestion = {
-                            focusManager.clearFocus()
-                            vm.runSearch(it)
-                        },
-                        onRemoveHistory = { vm.removeSearchHistoryItem(it) },
-                        onClearHistory = { vm.clearSearchHistory() },
-                        onPlayTrack = { t ->
-                            focusManager.clearFocus()
-                            vm.playTrack(t)
-                        },
-                        onLike = { vm.toggleLike(it) },
-                        onDownload = { pendingDownloadTrack = it }
-                    )
-                    "local" -> LocalFolderView(
-                        hasPermission = hasAudioPermission,
-                        tracks = localTracks,
-                        loading = loadingLocal,
-                        currentTrack = currentTrack,
-                        likedIds = likedIds,
-                        onRequestPermission = { audioPermLauncher.launch(audioPermission) },
-                        onRefresh = { vm.loadLocalTracks() },
-                        onPlayTrack = { t -> vm.playTrack(t, localTracks) },
-                        onLike = { vm.toggleLike(it) }
-                    )
-                    "liked" -> LikedView(
-                        tracks = likedTracks,
-                        currentTrack = currentTrack,
-                        likedIds = likedIds,
-                        onPlayTrack = { t -> vm.playTrack(t, likedTracks) },
-                        onLike = { vm.toggleLike(it) },
-                        onDownload = { pendingDownloadTrack = it }
-                    )
+                // Content area (clipped so elastic overscroll never overlaps search/language bar)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clipToBounds()
+                ) {
+                    if (openedPlaylistTitle != null) {
+                        PlaylistDetailView(
+                            title = openedPlaylistTitle ?: "",
+                            tracks = openedPlaylistTracks,
+                            loading = loadingPlaylist,
+                            currentTrack = currentTrack,
+                            likedIds = likedIds,
+                            onBack = { vm.closePlaylist() },
+                            onPlayTrack = { t -> vm.playTrack(t, openedPlaylistTracks) },
+                            onLike = { vm.toggleLike(it) },
+                            onDownload = { pendingDownloadTrack = it }
+                        )
+                    } else when (activeTab) {
+                        "home" -> HomeView(
+                            userName = userName,
+                            playlists = homePlaylists,
+                            tracks = homeTracks,
+                            loading = loadingHome,
+                            error = homeError,
+                            currentTrack = currentTrack,
+                            likedIds = likedIds,
+                            onRetry = { vm.loadHomeFeed() },
+                            onOpenPlaylist = { vm.openPlaylist(it) },
+                            onPlayTrack = { t -> vm.playTrack(t) },
+                            onLike = { vm.toggleLike(it) },
+                            onDownload = { pendingDownloadTrack = it }
+                        )
+                        "search" -> SearchView(
+                            searchQuery = searchQuery,
+                            history = searchHistory,
+                            suggestions = suggestions,
+                            results = searchResults,
+                            searching = searching,
+                            currentTrack = currentTrack,
+                            likedIds = likedIds,
+                            onSelectSuggestion = {
+                                focusManager.clearFocus()
+                                vm.runSearch(it)
+                            },
+                            onRemoveHistory = { vm.removeSearchHistoryItem(it) },
+                            onClearHistory = { vm.clearSearchHistory() },
+                            onPlayTrack = { t ->
+                                focusManager.clearFocus()
+                                vm.playTrack(t)
+                            },
+                            onLike = { vm.toggleLike(it) },
+                            onDownload = { pendingDownloadTrack = it }
+                        )
+                        "local" -> LocalFolderView(
+                            hasPermission = hasAudioPermission,
+                            tracks = localTracks,
+                            loading = loadingLocal,
+                            currentTrack = currentTrack,
+                            likedIds = likedIds,
+                            onRequestPermission = { audioPermLauncher.launch(audioPermission) },
+                            onRefresh = { vm.loadLocalTracks() },
+                            onPlayTrack = { t -> vm.playTrack(t, localTracks) },
+                            onLike = { vm.toggleLike(it) }
+                        )
+                        "liked" -> LikedView(
+                            tracks = likedTracks,
+                            currentTrack = currentTrack,
+                            likedIds = likedIds,
+                            onPlayTrack = { t -> vm.playTrack(t, likedTracks) },
+                            onLike = { vm.toggleLike(it) },
+                            onDownload = { pendingDownloadTrack = it }
+                        )
+                    }
                 }
             }
         }
@@ -868,6 +877,7 @@ private fun NavTabItem(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeView(
     userName: String,
@@ -883,11 +893,16 @@ private fun HomeView(
     onLike: (Track) -> Unit,
     onDownload: (Track) -> Unit
 ) {
-    LazyColumn(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize().elasticOverscroll()
+    PullToRefreshBox(
+        isRefreshing = loading,
+        onRefresh = onRetry,
+        modifier = Modifier.fillMaxSize()
     ) {
+        LazyColumn(
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize().elasticOverscroll()
+        ) {
         item {
             Text(
                 text = "${timeGreeting()}, $userName",
@@ -967,11 +982,16 @@ private fun HomeView(
                     )
                 }
             }
+            if (playlists.isNotEmpty() || tracks.isNotEmpty()) {
+                item { EndOfListFooter() }
+            }
         }
+    }
     }
 }
 
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LocalFolderView(
     hasPermission: Boolean,
@@ -984,7 +1004,12 @@ private fun LocalFolderView(
     onPlayTrack: (Track) -> Unit,
     onLike: (Track) -> Unit
 ) {
-    LazyColumn(
+    PullToRefreshBox(
+        isRefreshing = loading && hasPermission,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize().elasticOverscroll()
@@ -1055,7 +1080,11 @@ private fun LocalFolderView(
                     onDownload = null
                 )
             }
+            if (tracks.isNotEmpty()) {
+                item { EndOfListFooter() }
+            }
         }
+    }
     }
 }
 
@@ -1163,6 +1192,9 @@ private fun SearchView(
                     onDownload = { onDownload(track) }
                 )
             }
+            if (results.isNotEmpty()) {
+                item { EndOfListFooter() }
+            }
         }
     }
 }
@@ -1261,7 +1293,35 @@ private fun PlaylistDetailView(
                     onDownload = { onDownload(track) }
                 )
             }
+            if (tracks.isNotEmpty()) {
+                item { EndOfListFooter() }
+            }
         }
+    }
+}
+
+@Composable
+private fun EndOfListFooter(text: String = "You're all caught up") {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 22.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Default.CheckCircle,
+            contentDescription = null,
+            tint = TextSecondary.copy(alpha = 0.55f),
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            color = TextSecondary.copy(alpha = 0.6f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
