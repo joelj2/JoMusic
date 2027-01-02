@@ -40,6 +40,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -1581,6 +1582,10 @@ private fun FullPlayerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(BgBase)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
     ) {
         // Ambient full-screen color backlight
         if (hdThumbUrl.isNotBlank()) {
@@ -1740,16 +1745,16 @@ private fun FullPlayerOverlay(
                             )
                         }
                         if (!track.isLocal) {
-                            IconButton(onClick = { onDownload(track) }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.Download, contentDescription = "Download", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                            IconButton(onClick = { onDownload(track) }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Default.Download, contentDescription = "Download", tint = TextSecondary, modifier = Modifier.size(20.dp))
                             }
                         }
-                        IconButton(onClick = { onLike(track) }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { onLike(track) }, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Like",
                                 tint = if (isLiked) AccentWhite else TextSecondary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -1821,7 +1826,7 @@ private fun FullPlayerOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onToggleShuffle, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = onToggleShuffle, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 Icons.Default.Shuffle,
                                 contentDescription = "Shuffle",
@@ -1829,12 +1834,12 @@ private fun FullPlayerOverlay(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        IconButton(onClick = onPrev, modifier = Modifier.size(44.dp)) {
+                        IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = TextPrimary, modifier = Modifier.size(28.dp))
                         }
                         Box(
                             modifier = Modifier
-                                .size(58.dp)
+                                .size(60.dp)
                                 .clip(CircleShape)
                                 .background(AccentWhite)
                                 .clickable(onClick = onTogglePlay),
@@ -1851,10 +1856,10 @@ private fun FullPlayerOverlay(
                                 )
                             }
                         }
-                        IconButton(onClick = onNext, modifier = Modifier.size(44.dp)) {
+                        IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(28.dp))
                         }
-                        IconButton(onClick = onCycleRepeat, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = onCycleRepeat, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                                 contentDescription = "Repeat",
@@ -1911,6 +1916,10 @@ private fun SettingsMenuOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(BgBase)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
     ) {
         currentTrackThumbnail?.takeIf { it.isNotBlank() }?.let { thumb ->
             AsyncImage(
