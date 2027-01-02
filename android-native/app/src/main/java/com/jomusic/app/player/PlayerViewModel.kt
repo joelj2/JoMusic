@@ -3,8 +3,10 @@ package com.jomusic.app.player
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -43,8 +45,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _userName = MutableStateFlow(prefs.getString("user_name", "") ?: "")
     val userName: StateFlow<String> = _userName.asStateFlow()
 
-    private val _downloadFolder = MutableStateFlow(prefs.getString("download_folder", "JoMusic") ?: "JoMusic")
-    val downloadFolder: StateFlow<String> = _downloadFolder.asStateFlow()
+    private val _downloadTreeUri = MutableStateFlow(prefs.getString("download_tree_uri", null))
+    private val _downloadPathLabel = MutableStateFlow(formatTreeUriLabel(prefs.getString("download_tree_uri", null)))
+    val downloadPathLabel: StateFlow<String> = _downloadPathLabel.asStateFlow()
 
     private val _selectedLang = MutableStateFlow(LANGUAGES.first())
     val selectedLang: StateFlow<LanguageOption> = _selectedLang.asStateFlow()
@@ -245,16 +248,33 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _userName.value = clean
     }
 
-    fun saveDownloadFolder(folder: String) {
-        val clean = folder
-            .replace("..", "")
-            .replace(Regex("[\\\\:*?\"<>|]"), "")
-            .trim()
-            .trim('/')
-        prefs.edit().putString("download_folder", clean).apply()
-        _downloadFolder.value = clean
-        val displayPath = if (clean.isEmpty()) "Downloads" else "Downloads/$clean"
-        _statusMessage.value = "Download path set to $displayPath"
+    private fun formatTreeUriLabel(uriStr: String?): String {
+        if (uriStr.isNullOrBlank()) return "Downloads/JoMusic"
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(Uri.parse(uriStr))
+            when {
+                docId.startsWith("primary:") -> {
+                    val sub = docId.removePrefix("primary:").trim('/')
+                    if (sub.isEmpty()) "Internal Storage" else sub
+                }
+                docId.contains(":") -> docId.substringAfter(":").trim('/').ifEmpty { "Selected Folder" }
+                else -> docId
+            }
+        } catch (_: Exception) {
+            "Selected Folder"
+        }
+    }
+
+    fun setDownloadTreeUri(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { resolver.takePersistableUriPermission(uri, flags) }
+        val uriStr = uri.toString()
+        prefs.edit().putString("download_tree_uri", uriStr).apply()
+        _downloadTreeUri.value = uriStr
+        val label = formatTreeUriLabel(uriStr)
+        _downloadPathLabel.value = label
+        _statusMessage.value = "Download path set to $label"
     }
 
     fun clearUserName() {
@@ -365,11 +385,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         saveSearchHistory(emptyList())
     }
 
-    fun checkForUpdates() {
+    fun checkForUpdates(manual: Boolean = false) {
         viewModelScope.launch {
+            if (manual) {
+                _statusMessage.value = "Checking for updates..."
+            }
             try {
-                _availableUpdate.value = YouTubeMusicRepo.checkLatestRelease(BuildConfig.VERSION_NAME)
-            } catch (_: Exception) {}
+                val update = YouTubeMusicRepo.checkLatestRelease(BuildConfig.VERSION_NAME)
+                _availableUpdate.value = update
+                if (manual && update == null) {
+                    _statusMessage.value = "You're on the latest version (v${BuildConfig.VERSION_NAME})"
+                }
+            } catch (_: Exception) {
+                if (manual) {
+                    _statusMessage.value = "Could not check for updates"
+                }
+            }
         }
     }
 
@@ -593,12 +624,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun downloadTrack(track: Track) {
         viewModelScope.launch {
-            _statusMessage.value = "Starting download: ${track.title}"
+            val treeUri = _downloadTreeUri.value
+            val pathLabel = _downloadPathLabel.value
+            _statusMessage.value = "Downloading: ${track.title}"
             try {
-                val folder = _downloadFolder.value
-                val file = YouTubeMusicRepo.downloadTrackToDevice(getApplication(), track, folder)
-                val pathLabel = if (folder.isEmpty()) "Downloads" else "Downloads/$folder"
-                _statusMessage.value = "Downloading to $pathLabel/$file"
+                val file = YouTubeMusicRepo.downloadTrackToDevice(getApplication(), track, treeUri)
+                _statusMessage.value = if (treeUri.isNullOrBlank()) {
+                    "Downloading to $pathLabel/$file"
+                } else {
+                    "Saved to $pathLabel/$file"
+                }
             } catch (e: Exception) {
                 _statusMessage.value = "Download failed: ${e.message}"
             }

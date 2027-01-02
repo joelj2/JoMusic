@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -205,25 +206,67 @@ object YouTubeMusicRepo {
     suspend fun downloadTrackToDevice(
         context: Context,
         track: Track,
-        downloadFolder: String = "JoMusic"
+        downloadTreeUri: String? = null
     ): String =
         withContext(Dispatchers.IO) {
             val resolved = resolveStreamAndRadio(track.url)
             val rawName = if (track.artist.isNotBlank()) "${track.artist} - ${track.title}" else track.title
             val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "").take(100).ifBlank { "track" }
             val fileName = "$safeName.${resolved.extension}"
-            val cleanFolder = downloadFolder
-                .replace("..", "")
-                .replace(Regex("[\\\\:*?\"<>|]"), "")
-                .trim('/')
-            val destPath = if (cleanFolder.isEmpty()) fileName else "$cleanFolder/$fileName"
+
+            if (!downloadTreeUri.isNullOrBlank()) {
+                val treeUri = Uri.parse(downloadTreeUri)
+                val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                    treeUri,
+                    DocumentsContract.getTreeDocumentId(treeUri)
+                )
+                val mimeType = when (resolved.extension.lowercase()) {
+                    "m4a" -> "audio/mp4"
+                    "webm" -> "audio/webm"
+                    "mp3" -> "audio/mpeg"
+                    else -> "audio/*"
+                }
+                val createdUri = DocumentsContract.createDocument(
+                    context.contentResolver,
+                    parentDocUri,
+                    mimeType,
+                    fileName
+                ) ?: throw IllegalStateException("Cannot create file in selected folder")
+
+                val urls = listOf(resolved.audioUrl) + resolved.fallbackUrls
+                var saved = false
+                var lastErr: Exception? = null
+                for (url in urls) {
+                    try {
+                        val req = Request.Builder().url(url).build()
+                        http.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) {
+                                throw IllegalStateException("HTTP ${resp.code}")
+                            }
+                            val body = resp.body ?: throw IllegalStateException("Empty body")
+                            context.contentResolver.openOutputStream(createdUri)?.use { out ->
+                                body.byteStream().copyTo(out)
+                            } ?: throw IllegalStateException("Cannot open output stream")
+                        }
+                        saved = true
+                        break
+                    } catch (e: Exception) {
+                        lastErr = e
+                    }
+                }
+                if (!saved) {
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, createdUri) }
+                    throw (lastErr ?: IllegalStateException("Download failed"))
+                }
+                return@withContext fileName
+            }
 
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val req = DownloadManager.Request(Uri.parse(resolved.audioUrl))
                 .setTitle(track.title)
                 .setDescription("Downloading high-quality audio")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, destPath)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "JoMusic/$fileName")
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)
 

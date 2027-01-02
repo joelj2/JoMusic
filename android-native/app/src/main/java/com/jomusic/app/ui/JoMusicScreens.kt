@@ -10,16 +10,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -265,8 +269,15 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     var fullPlayerOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var showChangeNameDialog by remember { mutableStateOf(false) }
-    var showDownloadFolderDialog by remember { mutableStateOf(false) }
     var pendingDownloadTrack by remember { mutableStateOf<Track?>(null) }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            vm.setDownloadTreeUri(uri)
+        }
+    }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -319,7 +330,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     val shuffleEnabled by vm.shuffleEnabled.collectAsState()
     val repeatMode by vm.repeatMode.collectAsState()
     val searchHistory by vm.searchHistory.collectAsState()
-    val downloadFolder by vm.downloadFolder.collectAsState()
+    val downloadPathLabel by vm.downloadPathLabel.collectAsState()
     val availableUpdate by vm.availableUpdate.collectAsState()
     val statusMessage by vm.statusMessage.collectAsState()
 
@@ -514,22 +525,26 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                             }
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
+                    val gearRotation by animateFloatAsState(
+                        targetValue = if (menuOpen) 90f else 0f,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        label = "gearRotation"
+                    )
                     IconButton(
                         onClick = {
                             focusManager.clearFocus()
                             menuOpen = true
                         },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(GlassSurface)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             Icons.Default.Settings,
                             contentDescription = "Settings",
                             tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(gearRotation)
                         )
                     }
                 }
@@ -586,7 +601,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                         error = homeError,
                         currentTrack = currentTrack,
                         likedIds = likedIds,
-                        onEditName = { vm.clearUserName() },
                         onRetry = { vm.loadHomeFeed() },
                         onOpenPlaylist = { vm.openPlaylist(it) },
                         onPlayTrack = { t -> vm.playTrack(t) },
@@ -637,24 +651,34 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
             }
         }
 
-        // Animated Full-Screen Menu (Settings & About) sliding from the right
+        // Animated Full-Screen Menu (Settings & About) sliding smoothly from the right
         AnimatedVisibility(
             visible = menuOpen,
-            enter = slideInHorizontally(animationSpec = tween(250)) { it } + fadeIn(tween(200)),
-            exit = slideOutHorizontally(animationSpec = tween(220)) { it } + fadeOut(tween(180))
+            enter = slideInHorizontally(
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            ) { it } + fadeIn(tween(260, easing = FastOutSlowInEasing)) + scaleIn(
+                initialScale = 0.96f,
+                animationSpec = tween(320, easing = FastOutSlowInEasing)
+            ),
+            exit = slideOutHorizontally(
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            ) { it } + fadeOut(tween(200, easing = FastOutSlowInEasing)) + scaleOut(
+                targetScale = 0.96f,
+                animationSpec = tween(260, easing = FastOutSlowInEasing)
+            )
         ) {
             SettingsMenuOverlay(
                 userName = userName,
-                downloadFolder = downloadFolder,
+                downloadPathLabel = downloadPathLabel,
                 searchHistoryCount = searchHistory.size,
                 likedCount = likedTracks.size,
                 localCount = localTracks.size,
                 currentTrackThumbnail = currentTrack?.thumbnailUrl,
                 onClose = { menuOpen = false },
                 onChangeName = { showChangeNameDialog = true },
-                onChangeDownloadFolder = { showDownloadFolderDialog = true },
+                onChangeDownloadFolder = { folderPickerLauncher.launch(null) },
                 onClearSearchHistory = { vm.clearSearchHistory() },
-                onCheckUpdates = { vm.checkForUpdates() },
+                onCheckUpdates = { vm.checkForUpdates(manual = true) },
                 onOpenReleases = {
                     runCatching {
                         context.startActivity(
@@ -742,82 +766,8 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
             )
         }
 
-        // Change Download Path Dialog
-        if (showDownloadFolderDialog) {
-            var editedFolder by remember(downloadFolder) { mutableStateOf(downloadFolder) }
-            val presets = listOf("JoMusic" to "Downloads/JoMusic", "Music" to "Downloads/Music", "" to "Downloads (Root)")
-            AlertDialog(
-                onDismissRequest = { showDownloadFolderDialog = false },
-                containerColor = Color(0xFF14141B),
-                titleContentColor = TextPrimary,
-                textContentColor = TextSecondary,
-                title = { Text("Download Path", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
-                text = {
-                    Column {
-                        Text(
-                            "Subfolder inside Downloads:",
-                            fontSize = 12.sp,
-                            color = TextSecondary
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = editedFolder,
-                            onValueChange = { editedFolder = it },
-                            singleLine = true,
-                            placeholder = { Text("e.g. JoMusic or leave blank", color = TextSecondary) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                focusedBorderColor = AccentWhite,
-                                unfocusedBorderColor = GlassBorder,
-                                cursorColor = AccentWhite
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(presets) { (value, label) ->
-                                val active = editedFolder.trim().trim('/') == value
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(if (active) AccentWhite else GlassSurfaceStrong)
-                                        .clickable { editedFolder = value }
-                                        .padding(horizontal = 11.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (active) BgBase else TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            vm.saveDownloadFolder(editedFolder)
-                            showDownloadFolderDialog = false
-                        }
-                    ) {
-                        Text("Save", color = AccentWhite, fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDownloadFolderDialog = false }) {
-                        Text("Cancel", color = TextSecondary)
-                    }
-                }
-            )
-        }
-
         // Download confirmation dialog
         pendingDownloadTrack?.let { trackToDownload ->
-            val pathLabel = if (downloadFolder.isEmpty()) "Downloads" else "Downloads/$downloadFolder"
             AlertDialog(
                 onDismissRequest = { pendingDownloadTrack = null },
                 containerColor = Color(0xFF14141B),
@@ -828,7 +778,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                 },
                 text = {
                     Text(
-                        "Save \"${trackToDownload.title}\" in highest available quality to $pathLabel?",
+                        "Save \"${trackToDownload.title}\" in highest available quality to $downloadPathLabel?",
                         fontSize = 13.sp
                     )
                 },
@@ -927,7 +877,6 @@ private fun HomeView(
     error: String?,
     currentTrack: Track?,
     likedIds: Set<String>,
-    onEditName: () -> Unit,
     onRetry: () -> Unit,
     onOpenPlaylist: (PlaylistCard) -> Unit,
     onPlayTrack: (Track) -> Unit,
@@ -940,21 +889,13 @@ private fun HomeView(
         modifier = Modifier.fillMaxSize().elasticOverscroll()
     ) {
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Text(
+                text = "${timeGreeting()}, $userName",
+                color = TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(vertical = 4.dp)
-            ) {
-                Text(
-                    text = "${timeGreeting()}, $userName",
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onEditName, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Change name", tint = TextSecondary, modifier = Modifier.size(15.dp))
-                }
-            }
+            )
         }
 
         if (loading) {
@@ -1819,7 +1760,7 @@ private fun FullPlayerOverlay(
 @Composable
 private fun SettingsMenuOverlay(
     userName: String,
-    downloadFolder: String,
+    downloadPathLabel: String,
     searchHistoryCount: Int,
     likedCount: Int,
     localCount: Int,
@@ -1946,7 +1887,6 @@ private fun SettingsMenuOverlay(
             )
             Spacer(Modifier.height(10.dp))
 
-            val downloadPathLabel = if (downloadFolder.isEmpty()) "Downloads" else "Downloads/$downloadFolder"
             MenuActionRow(
                 icon = Icons.Default.Download,
                 title = "Download Path",
