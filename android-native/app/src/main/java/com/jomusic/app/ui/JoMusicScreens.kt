@@ -20,7 +20,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
@@ -38,11 +40,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -70,8 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.jomusic.app.BuildConfig
 import com.jomusic.app.R
 import com.jomusic.app.data.LANGUAGES
+import com.jomusic.app.data.LanguageOption
 import com.jomusic.app.data.PlaylistCard
 import com.jomusic.app.data.Track
 import com.jomusic.app.player.PlayerViewModel
@@ -258,6 +264,8 @@ fun WelcomeScreen(onSubmit: (String) -> Unit) {
 fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     var activeTab by remember { mutableStateOf("home") } // home | search | local | liked
     var fullPlayerOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var showChangeNameDialog by remember { mutableStateOf(false) }
     var pendingDownloadTrack by remember { mutableStateOf<Track?>(null) }
 
     val context = LocalContext.current
@@ -318,7 +326,11 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
         fullPlayerOpen = false
     }
 
-    BackHandler(enabled = !fullPlayerOpen && openedPlaylistTitle != null) {
+    BackHandler(enabled = !fullPlayerOpen && menuOpen) {
+        menuOpen = false
+    }
+
+    BackHandler(enabled = !fullPlayerOpen && !menuOpen && openedPlaylistTitle != null) {
         vm.closePlaylist()
     }
 
@@ -425,11 +437,14 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.logo),
-                        contentDescription = "JoMusic",
+                        contentDescription = "Open Menu",
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(9.dp))
-                            .clickable { activeTab = "home"; vm.closePlaylist() },
+                            .clickable {
+                                focusManager.clearFocus()
+                                menuOpen = true
+                            },
                         contentScale = ContentScale.Crop
                     )
                     Spacer(Modifier.width(10.dp))
@@ -606,6 +621,34 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
             }
         }
 
+        // Animated Full-Screen Menu (Settings & About)
+        AnimatedVisibility(
+            visible = menuOpen,
+            enter = slideInHorizontally(animationSpec = tween(250)) { -it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(animationSpec = tween(220)) { -it } + fadeOut(tween(180))
+        ) {
+            SettingsMenuOverlay(
+                userName = userName,
+                selectedLang = selectedLang,
+                searchHistoryCount = searchHistory.size,
+                likedCount = likedTracks.size,
+                localCount = localTracks.size,
+                currentTrackThumbnail = currentTrack?.thumbnailUrl,
+                onClose = { menuOpen = false },
+                onChangeName = { showChangeNameDialog = true },
+                onSelectLanguage = { vm.selectLanguage(it) },
+                onClearSearchHistory = { vm.clearSearchHistory() },
+                onCheckUpdates = { vm.checkForUpdates() },
+                onOpenReleases = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/joelj2/JoMusic/releases"))
+                        )
+                    }
+                }
+            )
+        }
+
         // Animated Full-Screen Glass Player with Half-Page Art & Running Backlight
         AnimatedVisibility(
             visible = fullPlayerOpen && currentTrack != null,
@@ -636,6 +679,51 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                     onPlayQueueTrack = { t -> vm.playTrack(t, queue) }
                 )
             }
+        }
+
+        // Change Name Dialog
+        if (showChangeNameDialog) {
+            var editedName by remember(userName) { mutableStateOf(userName) }
+            AlertDialog(
+                onDismissRequest = { showChangeNameDialog = false },
+                containerColor = Color(0xFF14141B),
+                titleContentColor = TextPrimary,
+                textContentColor = TextSecondary,
+                title = { Text("Change Name", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        singleLine = true,
+                        placeholder = { Text("Your name", color = TextSecondary) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = AccentWhite,
+                            unfocusedBorderColor = GlassBorder,
+                            cursorColor = AccentWhite
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = editedName.isNotBlank(),
+                        onClick = {
+                            vm.saveUserName(editedName)
+                            showChangeNameDialog = false
+                        }
+                    ) {
+                        Text("Save", color = AccentWhite, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showChangeNameDialog = false }) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                }
+            )
         }
 
         // Download confirmation dialog
@@ -851,6 +939,7 @@ private fun HomeView(
         }
     }
 }
+
 
 @Composable
 private fun LocalFolderView(
@@ -1633,6 +1722,311 @@ private fun FullPlayerOverlay(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsMenuOverlay(
+    userName: String,
+    selectedLang: LanguageOption,
+    searchHistoryCount: Int,
+    likedCount: Int,
+    localCount: Int,
+    currentTrackThumbnail: String?,
+    onClose: () -> Unit,
+    onChangeName: () -> Unit,
+    onSelectLanguage: (LanguageOption) -> Unit,
+    onClearSearchHistory: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenReleases: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgBase)
+    ) {
+        currentTrackThumbnail?.takeIf { it.isNotBlank() }?.let { thumb ->
+            AsyncImage(
+                model = thumb,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(80.dp),
+                contentScale = ContentScale.Crop,
+                alpha = 0.25f
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .elasticOverscroll()
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            // Top bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(GlassSurface)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = "Settings & About",
+                    color = TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Profile Card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(GlassSurface)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.logo),
+                    contentDescription = "JoMusic",
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(13.dp)),
+                    contentScale = ContentScale.Crop
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = userName.ifBlank { "Listener" },
+                        color = TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "$likedCount liked • $localCount local",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                TextButton(
+                    onClick = onChangeName,
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = GlassSurfaceStrong,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text("Edit", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Settings Section
+            Text(
+                text = "PREFERENCES",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(GlassSurface)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "Feed Language",
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(LANGUAGES, key = { it.id }) { lang ->
+                        val active = lang.id == selectedLang.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) AccentWhite else GlassSurfaceStrong)
+                                .clickable { onSelectLanguage(lang) }
+                                .padding(horizontal = 13.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = lang.label,
+                                color = if (active) BgBase else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            MenuActionRow(
+                icon = Icons.Default.History,
+                title = "Clear Search History",
+                subtitle = if (searchHistoryCount > 0) "$searchHistoryCount saved searches" else "No saved searches",
+                onClick = onClearSearchHistory
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            MenuActionRow(
+                icon = Icons.Default.Download,
+                title = "Downloads",
+                subtitle = "Saved to Downloads/JoMusic • Highest audio quality",
+                onClick = null
+            )
+
+            Spacer(Modifier.height(22.dp))
+
+            // Updates & About Section
+            Text(
+                text = "ABOUT",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+
+            MenuActionRow(
+                icon = Icons.Default.SystemUpdate,
+                title = "Check for Updates",
+                subtitle = "Installed version v${BuildConfig.VERSION_NAME}",
+                onClick = onCheckUpdates
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            MenuActionRow(
+                icon = Icons.Default.OpenInNew,
+                title = "GitHub Releases",
+                subtitle = "github.com/joelj2/JoMusic",
+                onClick = onOpenReleases
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(GlassSurface)
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "JoMusic",
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Standalone Ad-Free Music Player • v${BuildConfig.VERSION_NAME}",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Made by Jo",
+                    color = TextSecondary.copy(alpha = 0.75f),
+                    fontSize = 11.sp
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun MenuActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)?
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(GlassSurface)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(GlassSurfaceStrong),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = TextPrimary,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (onClick != null) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = TextSecondary,
+                modifier = Modifier.size(15.dp)
+            )
         }
     }
 }
