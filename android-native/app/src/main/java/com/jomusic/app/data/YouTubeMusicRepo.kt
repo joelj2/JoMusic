@@ -36,6 +36,16 @@ data class ResolvedStream(
     val relatedTracks: List<Track>
 )
 
+data class LyricLine(
+    val timeMs: Long,
+    val text: String
+)
+
+data class LyricsResult(
+    val syncedLines: List<LyricLine>,
+    val plainLyrics: String?
+)
+
 object YouTubeMusicRepo {
 
     private val yt = ServiceList.YouTube
@@ -380,4 +390,102 @@ object YouTubeMusicRepo {
         }
         return false
     }
+
+    private fun cleanForLyrics(text: String): String {
+        return text
+            .replace(Regex("\\s*[\\[(].*?[\\])]"), "")
+            .replace(Regex("\\s*\\|.*$"), "")
+            .replace(Regex("(?i)\\s*-\\s*(official|lyric|audio|video|music video).*$"), "")
+            .trim()
+    }
+
+    private fun parseLrc(lrc: String): List<LyricLine> {
+        val regex = Regex("\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?](.*)")
+        val lines = mutableListOf<LyricLine>()
+        for (rawLine in lrc.lines()) {
+            val match = regex.find(rawLine.trim()) ?: continue
+            val min = match.groupValues[1].toLongOrNull() ?: continue
+            val sec = match.groupValues[2].toLongOrNull() ?: continue
+            val fracStr = match.groupValues[3]
+            val fracMs = when (fracStr.length) {
+                1 -> (fracStr.toLongOrNull() ?: 0L) * 100L
+                2 -> (fracStr.toLongOrNull() ?: 0L) * 10L
+                3 -> fracStr.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            val text = match.groupValues[4].trim()
+            if (text.isNotEmpty()) {
+                lines.add(LyricLine(timeMs = (min * 60L + sec) * 1000L + fracMs, text = text))
+            }
+        }
+        return lines.sortedBy { it.timeMs }
+    }
+
+    suspend fun fetchLyrics(title: String, artist: String, durationSec: Long): LyricsResult =
+        withContext(Dispatchers.IO) {
+            val cleanTitle = cleanForLyrics(title).ifBlank { title }
+            val cleanArtist = cleanForLyrics(artist).ifBlank { artist }
+
+            fun queryJson(url: String): String? {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "JoMusic-Android")
+                    .build()
+                return http.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) null else res.body?.string()
+                }
+            }
+
+            // 1. Exact get endpoint
+            val exactUrl = buildString {
+                append("https://lrclib.net/api/get?track_name=")
+                append(URLEncoder.encode(cleanTitle, "UTF-8"))
+                if (cleanArtist.isNotBlank()) {
+                    append("&artist_name=")
+                    append(URLEncoder.encode(cleanArtist, "UTF-8"))
+                }
+                if (durationSec > 0) {
+                    append("&duration=")
+                    append(durationSec)
+                }
+            }
+            val exactBody = runCatching { queryJson(exactUrl) }.getOrNull()
+            if (!exactBody.isNullOrBlank()) {
+                val obj = JSONObject(exactBody)
+                val synced = obj.optString("syncedLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                val plain = obj.optString("plainLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                if (synced != null || plain != null) {
+                    return@withContext LyricsResult(
+                        syncedLines = synced?.let { parseLrc(it) } ?: emptyList(),
+                        plainLyrics = plain
+                    )
+                }
+            }
+
+            // 2. Fallback search endpoint
+            val searchQuery = if (cleanArtist.isNotBlank()) "$cleanTitle $cleanArtist" else cleanTitle
+            val searchUrl = "https://lrclib.net/api/search?q=${URLEncoder.encode(searchQuery, "UTF-8")}"
+            val searchBody = runCatching { queryJson(searchUrl) }.getOrNull()
+            if (!searchBody.isNullOrBlank()) {
+                val arr = JSONArray(searchBody)
+                var bestPlain: String? = null
+                for (i in 0 until arr.length()) {
+                    val item = arr.getJSONObject(i)
+                    val synced = item.optString("syncedLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                    val plain = item.optString("plainLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                    if (synced != null) {
+                        return@withContext LyricsResult(
+                            syncedLines = parseLrc(synced),
+                            plainLyrics = plain
+                        )
+                    }
+                    if (bestPlain == null && plain != null) bestPlain = plain
+                }
+                if (bestPlain != null) {
+                    return@withContext LyricsResult(emptyList(), bestPlain)
+                }
+            }
+
+            LyricsResult(emptyList(), null)
+        }
 }

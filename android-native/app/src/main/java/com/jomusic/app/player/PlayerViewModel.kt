@@ -20,6 +20,7 @@ import com.jomusic.app.BuildConfig
 import com.jomusic.app.data.AppUpdateInfo
 import com.jomusic.app.data.LANGUAGES
 import com.jomusic.app.data.LanguageOption
+import com.jomusic.app.data.LyricsResult
 import com.jomusic.app.data.PlaylistCard
 import com.jomusic.app.data.Track
 import com.jomusic.app.data.YouTubeMusicRepo
@@ -40,7 +41,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var controller: MediaController? = null
     private var playJob: Job? = null
     private var suggestionJob: Job? = null
+    private var lyricsJob: Job? = null
+    private var sleepJob: Job? = null
     private var currentFallbacks: MutableList<String> = mutableListOf()
+    private var hasRecoveredCurrentTrack = false
+    private var lastLyricsTrackId: String? = null
 
     private val _userName = MutableStateFlow(prefs.getString("user_name", "") ?: "")
     val userName: StateFlow<String> = _userName.asStateFlow()
@@ -135,6 +140,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _updateCheckStatus = MutableStateFlow<String?>(null)
     val updateCheckStatus: StateFlow<String?> = _updateCheckStatus.asStateFlow()
 
+    private val _lyrics = MutableStateFlow<LyricsResult?>(null)
+    val lyrics: StateFlow<LyricsResult?> = _lyrics.asStateFlow()
+
+    private val _loadingLyrics = MutableStateFlow(false)
+    val loadingLyrics: StateFlow<Boolean> = _loadingLyrics.asStateFlow()
+
+    private val _lyricsError = MutableStateFlow<String?>(null)
+    val lyricsError: StateFlow<String?> = _lyricsError.asStateFlow()
+
+    private val _sleepTimerLabel = MutableStateFlow<String?>(null)
+    val sleepTimerLabel: StateFlow<String?> = _sleepTimerLabel.asStateFlow()
+
+    private val _sleepEndOfSong = MutableStateFlow(false)
+    val sleepEndOfSong: StateFlow<Boolean> = _sleepEndOfSong.asStateFlow()
+
     init {
         connectMediaController()
         loadHomeFeed(_selectedLang.value)
@@ -181,7 +201,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     _isBuffering.value = playbackState == Player.STATE_BUFFERING
                     if (playbackState == Player.STATE_ENDED) {
-                        if (_repeatMode.value == RepeatMode.ONE) {
+                        if (_sleepEndOfSong.value) {
+                            _sleepEndOfSong.value = false
+                            _sleepTimerLabel.value = null
+                            controller?.volume = 1.0f
+                            controller?.pause()
+                            _statusMessage.value = "Sleep timer stopped after song"
+                        } else if (_repeatMode.value == RepeatMode.ONE) {
                             seekTo(0L)
                             controller?.play()
                         } else {
@@ -195,28 +221,37 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val track = _currentTrack.value
                     val nextFallback = currentFallbacks.removeFirstOrNull()
                     if (track != null && nextFallback != null) {
-                        val resumeMs = _positionMs.value
-                        val extras = Bundle().apply {
-                            putString("track_id", track.id)
-                            putString("track_url", track.url)
-                            putBoolean("is_local", track.isLocal)
-                        }
-                        val metadata = MediaMetadata.Builder()
-                            .setTitle(track.title)
-                            .setArtist(track.artist)
-                            .setAlbumTitle("JoMusic")
-                            .setArtworkUri(if (track.thumbnailUrl.isNotBlank()) Uri.parse(track.thumbnailUrl) else null)
-                            .setExtras(extras)
-                            .build()
-                        val item = MediaItem.Builder()
-                            .setMediaId(track.id)
-                            .setUri(nextFallback)
-                            .setMediaMetadata(metadata)
-                            .build()
+                        val resumeMs = _positionMs.value.coerceAtLeast(0L)
                         controller?.let { mc ->
-                            mc.setMediaItem(item, resumeMs)
+                            mc.setMediaItem(buildMediaItem(track, nextFallback), resumeMs)
                             mc.prepare()
                             mc.play()
+                        }
+                        return
+                    }
+                    if (track != null && !track.isLocal && !hasRecoveredCurrentTrack) {
+                        hasRecoveredCurrentTrack = true
+                        val resumeMs = _positionMs.value.coerceAtLeast(0L)
+                        val targetId = track.id
+                        _isBuffering.value = true
+                        _statusMessage.value = "Refreshing audio stream..."
+                        playJob = viewModelScope.launch {
+                            try {
+                                val resolved = YouTubeMusicRepo.resolveStreamAndRadio(track.url)
+                                if (_currentTrack.value?.id != targetId) return@launch
+                                currentFallbacks = resolved.fallbackUrls.toMutableList()
+                                controller?.let { mc ->
+                                    mc.setMediaItem(buildMediaItem(track, resolved.audioUrl), resumeMs)
+                                    mc.prepare()
+                                    mc.play()
+                                }
+                            } catch (_: Exception) {
+                                if (_currentTrack.value?.id != targetId) return@launch
+                                _isBuffering.value = false
+                                _isPlaying.value = false
+                                _statusMessage.value = "Could not play this track, skipping..."
+                                playNextInQueue()
+                            }
                         }
                         return
                     }
@@ -448,9 +483,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun buildMediaItem(track: Track, streamUri: String): MediaItem {
+        val extras = Bundle().apply {
+            putString("track_id", track.id)
+            putString("track_url", track.url)
+            putBoolean("is_local", track.isLocal)
+        }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle("JoMusic")
+            .setArtworkUri(if (track.thumbnailUrl.isNotBlank()) Uri.parse(track.thumbnailUrl) else null)
+            .setExtras(extras)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(streamUri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
     fun playTrack(track: Track, customQueue: List<Track>? = null) {
         playJob?.cancel()
         currentFallbacks.clear()
+        hasRecoveredCurrentTrack = false
+        lyricsJob?.cancel()
+        _lyrics.value = null
+        _lyricsError.value = null
+        lastLyricsTrackId = null
         controller?.pause()
         controller?.clearMediaItems()
 
@@ -483,24 +543,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (_currentTrack.value?.id != targetId) return@launch
                 _queue.value = fullQueue
 
-                val extras = Bundle().apply {
-                    putString("track_id", track.id)
-                    putString("track_url", track.url)
-                    putBoolean("is_local", track.isLocal)
-                }
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setAlbumTitle("JoMusic")
-                    .setArtworkUri(if (track.thumbnailUrl.isNotBlank()) Uri.parse(track.thumbnailUrl) else null)
-                    .setExtras(extras)
-                    .build()
-
-                val mediaItem = MediaItem.Builder()
-                    .setMediaId(track.id)
-                    .setUri(streamUri)
-                    .setMediaMetadata(metadata)
-                    .build()
+                val mediaItem = buildMediaItem(track, streamUri)
 
                 controller?.let { mc ->
                     mc.setMediaItem(mediaItem)
@@ -512,6 +555,83 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 _statusMessage.value = "Playback error: ${e.message}"
             }
         }
+    }
+
+    fun loadLyricsForCurrentTrack(force: Boolean = false) {
+        val track = _currentTrack.value ?: return
+        if (!force && lastLyricsTrackId == track.id && (_lyrics.value != null || _loadingLyrics.value)) return
+        lastLyricsTrackId = track.id
+        lyricsJob?.cancel()
+        lyricsJob = viewModelScope.launch {
+            _loadingLyrics.value = true
+            _lyricsError.value = null
+            try {
+                val res = YouTubeMusicRepo.fetchLyrics(track.title, track.artist, track.durationSec)
+                if (_currentTrack.value?.id != track.id) return@launch
+                _lyrics.value = res
+                if (res.syncedLines.isEmpty() && res.plainLyrics.isNullOrBlank()) {
+                    _lyricsError.value = "No lyrics found for this track"
+                }
+            } catch (_: Exception) {
+                if (_currentTrack.value?.id == track.id) {
+                    _lyricsError.value = "Could not load lyrics"
+                }
+            } finally {
+                if (_currentTrack.value?.id == track.id) {
+                    _loadingLyrics.value = false
+                }
+            }
+        }
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        _sleepEndOfSong.value = false
+        controller?.volume = 1.0f
+        if (minutes <= 0) {
+            _sleepTimerLabel.value = null
+            return
+        }
+        val totalMs = minutes * 60_000L
+        val fadeMs = 10_000L
+        _statusMessage.value = "Sleep timer set for $minutes min"
+        sleepJob = viewModelScope.launch {
+            var remainingMs = totalMs
+            while (remainingMs > 0L) {
+                val totalSec = (remainingMs + 999L) / 1000L
+                val m = totalSec / 60L
+                val s = totalSec % 60L
+                _sleepTimerLabel.value = "$m:${s.toString().padStart(2, '0')}"
+
+                val stepMs = if (remainingMs <= fadeMs) 100L else 1000L
+                if (remainingMs <= fadeMs) {
+                    val vol = (remainingMs.toFloat() / fadeMs.toFloat()).coerceIn(0f, 1f)
+                    controller?.volume = vol
+                }
+                delay(stepMs)
+                remainingMs -= stepMs
+            }
+            controller?.pause()
+            controller?.volume = 1.0f
+            _sleepTimerLabel.value = null
+            _statusMessage.value = "Sleep timer paused playback"
+        }
+    }
+
+    fun setSleepEndOfSong() {
+        sleepJob?.cancel()
+        controller?.volume = 1.0f
+        _sleepEndOfSong.value = true
+        _sleepTimerLabel.value = "End of song"
+        _statusMessage.value = "Music will stop after this song"
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel()
+        _sleepEndOfSong.value = false
+        _sleepTimerLabel.value = null
+        controller?.volume = 1.0f
+        _statusMessage.value = "Sleep timer turned off"
     }
 
     fun togglePlayPause() {

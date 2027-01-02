@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +91,7 @@ import coil.compose.AsyncImage
 import com.jomusic.app.BuildConfig
 import com.jomusic.app.R
 import com.jomusic.app.data.LANGUAGES
+import com.jomusic.app.data.LyricsResult
 import com.jomusic.app.data.PlaylistCard
 import com.jomusic.app.data.Track
 import com.jomusic.app.player.PlayerViewModel
@@ -375,6 +378,10 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     val downloadPathLabel by vm.downloadPathLabel.collectAsState()
     val availableUpdate by vm.availableUpdate.collectAsState()
     val updateCheckStatus by vm.updateCheckStatus.collectAsState()
+    val lyrics by vm.lyrics.collectAsState()
+    val loadingLyrics by vm.loadingLyrics.collectAsState()
+    val lyricsError by vm.lyricsError.collectAsState()
+    val sleepTimerLabel by vm.sleepTimerLabel.collectAsState()
     val statusMessage by vm.statusMessage.collectAsState()
 
     BackHandler(enabled = fullPlayerOpen) {
@@ -757,6 +764,10 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                     likedIds = likedIds,
                     shuffleEnabled = shuffleEnabled,
                     repeatMode = repeatMode,
+                    lyrics = lyrics,
+                    loadingLyrics = loadingLyrics,
+                    lyricsError = lyricsError,
+                    sleepTimerLabel = sleepTimerLabel,
                     onClose = { fullPlayerOpen = false },
                     onTogglePlay = { vm.togglePlayPause() },
                     onNext = { vm.playNextInQueue() },
@@ -766,7 +777,11 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                     onCycleRepeat = { vm.cycleRepeatMode() },
                     onLike = { vm.toggleLike(it) },
                     onDownload = { pendingDownloadTrack = it },
-                    onPlayQueueTrack = { t -> vm.playTrack(t, queue) }
+                    onPlayQueueTrack = { t -> vm.playTrack(t, queue) },
+                    onLoadLyrics = { vm.loadLyricsForCurrentTrack() },
+                    onStartSleepTimer = { mins -> vm.startSleepTimer(mins) },
+                    onSleepEndOfSong = { vm.setSleepEndOfSong() },
+                    onCancelSleepTimer = { vm.cancelSleepTimer() }
                 )
             }
         }
@@ -1527,6 +1542,10 @@ private fun FullPlayerOverlay(
     likedIds: Set<String>,
     shuffleEnabled: Boolean,
     repeatMode: RepeatMode,
+    lyrics: LyricsResult?,
+    loadingLyrics: Boolean,
+    lyricsError: String?,
+    sleepTimerLabel: String?,
     onClose: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
@@ -1536,14 +1555,25 @@ private fun FullPlayerOverlay(
     onCycleRepeat: () -> Unit,
     onLike: (Track) -> Unit,
     onDownload: (Track) -> Unit,
-    onPlayQueueTrack: (Track) -> Unit
+    onPlayQueueTrack: (Track) -> Unit,
+    onLoadLyrics: () -> Unit,
+    onStartSleepTimer: (Int) -> Unit,
+    onSleepEndOfSong: () -> Unit,
+    onCancelSleepTimer: () -> Unit
 ) {
-    var showQueue by remember { mutableStateOf(false) }
+    var playerTab by remember { mutableStateOf("playing") } // playing | lyrics | queue
+    var showSleepDialog by remember { mutableStateOf(false) }
     var useFallbackThumb by remember(track.id) { mutableStateOf(false) }
     val hdThumbUrl = if (useFallbackThumb) track.thumbnailUrl else highResThumb(track.thumbnailUrl)
     val positionMs by positionFlow.collectAsState()
     val durationMs by durationFlow.collectAsState()
     var dragPos by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(playerTab, track.id) {
+        if (playerTab == "lyrics") {
+            onLoadLyrics()
+        }
+    }
 
     // Running backlight sync animation
     val infiniteTransition = rememberInfiniteTransition(label = "backlight")
@@ -1625,45 +1655,63 @@ private fun FullPlayerOverlay(
                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = TextPrimary, modifier = Modifier.size(22.dp))
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(GlassSurface)
                         .padding(3.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (!showQueue) AccentWhite else Color.Transparent)
-                            .clickable { showQueue = false }
-                            .padding(horizontal = 14.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            "Playing",
-                            color = if (!showQueue) BgBase else TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (showQueue) AccentWhite else Color.Transparent)
-                            .clickable { showQueue = true }
-                            .padding(horizontal = 14.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            "Up Next (${queue.size})",
-                            color = if (showQueue) BgBase else TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    listOf(
+                        "playing" to "Playing",
+                        "lyrics" to "Lyrics",
+                        "queue" to "Up Next (${queue.size})"
+                    ).forEach { (tabId, tabLabel) ->
+                        val active = playerTab == tabId
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) AccentWhite else Color.Transparent)
+                                .clickable { playerTab = tabId }
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                tabLabel,
+                                color = if (active) BgBase else TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.size(36.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (sleepTimerLabel != null) AccentWhite else GlassSurface)
+                        .clickable { showSleepDialog = true }
+                        .padding(horizontal = if (sleepTimerLabel != null) 10.dp else 8.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Bedtime,
+                            contentDescription = "Sleep Timer",
+                            tint = if (sleepTimerLabel != null) BgBase else TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        if (sleepTimerLabel != null) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (sleepTimerLabel == "End of song") "End" else sleepTimerLabel,
+                                color = BgBase,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
 
-            if (!showQueue) {
+            if (playerTab == "playing") {
                 // Crisp HD poster with soft faded edges melting into the backlight
                 Box(
                     modifier = Modifier
@@ -1857,6 +1905,76 @@ private fun FullPlayerOverlay(
                         }
                     }
                 }
+            } else if (playerTab == "lyrics") {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        loadingLyrics -> {
+                            CircularProgressIndicator(color = AccentWhite, strokeWidth = 2.dp)
+                        }
+                        lyrics != null && lyrics.syncedLines.isNotEmpty() -> {
+                            val synced = lyrics.syncedLines
+                            val activeIndex = synced.indexOfLast { it.timeMs <= positionMs + 250L }
+                            val lyricsListState = rememberLazyListState()
+
+                            LaunchedEffect(activeIndex) {
+                                if (activeIndex >= 0) {
+                                    lyricsListState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                                }
+                            }
+
+                            LazyColumn(
+                                state = lyricsListState,
+                                contentPadding = PaddingValues(vertical = 32.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                                modifier = Modifier.fillMaxSize().elasticOverscroll()
+                            ) {
+                                itemsIndexed(synced) { idx, line ->
+                                    val isCurrent = idx == activeIndex
+                                    Text(
+                                        text = line.text,
+                                        color = if (isCurrent) AccentWhite else TextSecondary.copy(alpha = 0.5f),
+                                        fontSize = if (isCurrent) 20.sp else 16.sp,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        lineHeight = if (isCurrent) 28.sp else 23.sp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onSeek(line.timeMs) }
+                                            .padding(vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        lyrics != null && !lyrics.plainLyrics.isNullOrBlank() -> {
+                            LazyColumn(
+                                contentPadding = PaddingValues(vertical = 24.dp),
+                                modifier = Modifier.fillMaxSize().elasticOverscroll()
+                            ) {
+                                item {
+                                    Text(
+                                        text = lyrics.plainLyrics,
+                                        color = TextPrimary.copy(alpha = 0.9f),
+                                        fontSize = 16.sp,
+                                        lineHeight = 25.sp
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = lyricsError ?: "No lyrics found for this track",
+                                color = TextSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -1872,7 +1990,7 @@ private fun FullPlayerOverlay(
                             isLiked = likedIds.contains(item.id),
                             onClick = {
                                 onPlayQueueTrack(item)
-                                showQueue = false
+                                playerTab = "playing"
                             },
                             onLike = { onLike(item) },
                             onDownload = if (item.isLocal) null else { { onDownload(item) } }
@@ -1880,6 +1998,83 @@ private fun FullPlayerOverlay(
                     }
                 }
             }
+        }
+
+        if (showSleepDialog) {
+            AlertDialog(
+                onDismissRequest = { showSleepDialog = false },
+                containerColor = Color(0xFF14141B),
+                titleContentColor = TextPrimary,
+                textContentColor = TextSecondary,
+                title = {
+                    Text(
+                        text = if (sleepTimerLabel != null) "Sleep Timer ($sleepTimerLabel)" else "Sleep Timer",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(15, 30, 60).forEach { mins ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GlassSurface)
+                                    .clickable {
+                                        onStartSleepTimer(mins)
+                                        showSleepDialog = false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Bedtime, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text("$mins minutes", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(GlassSurface)
+                                .clickable {
+                                    onSleepEndOfSong()
+                                    showSleepDialog = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text("End of current song", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                        if (sleepTimerLabel != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GlassSurfaceStrong)
+                                    .clickable {
+                                        onCancelSleepTimer()
+                                        showSleepDialog = false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = null, tint = AccentWhite, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text("Turn Off Timer", color = AccentWhite, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSleepDialog = false }) {
+                        Text("Close", color = TextSecondary)
+                    }
+                }
+            )
         }
     }
 }
