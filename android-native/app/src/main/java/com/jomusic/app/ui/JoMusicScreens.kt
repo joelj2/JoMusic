@@ -1700,19 +1700,10 @@ private fun FullPlayerOverlay(
                         contentDescription = track.title,
                         onError = { useFallbackThumb = true },
                         modifier = Modifier
-                            .fillMaxWidth(0.86f)
+                            .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
-                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    brush = Brush.radialGradient(
-                                        0.58f to Color.Black,
-                                        1.0f to Color.Transparent
-                                    ),
-                                    blendMode = BlendMode.DstIn
-                                )
-                            },
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(GlassSurface),
                         contentScale = ContentScale.Crop
                     )
                 }
