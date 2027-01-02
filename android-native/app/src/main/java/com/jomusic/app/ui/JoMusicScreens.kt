@@ -57,6 +57,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,20 +120,40 @@ private fun formatMs(ms: Long): String {
 /**
  * Adds iPhone-like elastic rubber-band overscroll physics to vertical scrollable lists.
  */
-private fun Modifier.elasticOverscroll(): Modifier = composed {
+private fun Modifier.elasticOverscroll(allowTopOverscroll: Boolean = true): Modifier = composed {
     val scope = rememberCoroutineScope()
     val offsetY = remember { Animatable(0f) }
 
-    val connection = remember {
+    val connection = remember(allowTopOverscroll) {
         object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && offsetY.value != 0f) {
+                    val unwinding = (offsetY.value < 0f && available.y > 0f) ||
+                        (offsetY.value > 0f && available.y < 0f)
+                    if (unwinding) {
+                        val next = offsetY.value + available.y * 0.5f
+                        val clamped = if (offsetY.value < 0f) next.coerceAtMost(0f) else next.coerceAtLeast(0f)
+                        val consumedY = (clamped - offsetY.value) / 0.5f
+                        scope.launch { offsetY.snapTo(clamped) }
+                        return Offset(0f, consumedY)
+                    }
+                }
+                return Offset.Zero
+            }
+
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
                 if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    if (!allowTopOverscroll && available.y > 0f && offsetY.value >= 0f) {
+                        return Offset.Zero
+                    }
                     val damped = available.y * 0.35f
-                    val next = (offsetY.value + damped).coerceIn(-220f, 220f)
+                    val minBound = -160f
+                    val maxBound = if (allowTopOverscroll) 160f else 0f
+                    val next = (offsetY.value + damped).coerceIn(minBound, maxBound)
                     scope.launch { offsetY.snapTo(next) }
                     return Offset(0f, available.y)
                 }
@@ -334,6 +356,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
     val searchHistory by vm.searchHistory.collectAsState()
     val downloadPathLabel by vm.downloadPathLabel.collectAsState()
     val availableUpdate by vm.availableUpdate.collectAsState()
+    val updateCheckStatus by vm.updateCheckStatus.collectAsState()
     val statusMessage by vm.statusMessage.collectAsState()
 
     BackHandler(enabled = fullPlayerOpen) {
@@ -373,7 +396,6 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 Column(
                     modifier = Modifier
@@ -679,6 +701,7 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
             SettingsMenuOverlay(
                 userName = userName,
                 downloadPathLabel = downloadPathLabel,
+                updateCheckStatus = updateCheckStatus,
                 searchHistoryCount = searchHistory.size,
                 likedCount = likedTracks.size,
                 localCount = localTracks.size,
@@ -729,6 +752,14 @@ fun MainMusicShell(vm: PlayerViewModel, userName: String) {
                 )
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+        )
 
         // Change Name Dialog
         if (showChangeNameDialog) {
@@ -893,15 +924,26 @@ private fun HomeView(
     onLike: (Track) -> Unit,
     onDownload: (Track) -> Unit
 ) {
+    val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
+        state = pullState,
         isRefreshing = loading,
         onRefresh = onRetry,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = loading,
+                containerColor = Color(0xFF1C1C24),
+                color = AccentWhite,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        },
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize().elasticOverscroll()
+            modifier = Modifier.fillMaxSize().elasticOverscroll(allowTopOverscroll = false)
         ) {
         item {
             Text(
@@ -1004,16 +1046,27 @@ private fun LocalFolderView(
     onPlayTrack: (Track) -> Unit,
     onLike: (Track) -> Unit
 ) {
+    val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
+        state = pullState,
         isRefreshing = loading && hasPermission,
         onRefresh = onRefresh,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = loading && hasPermission,
+                containerColor = Color(0xFF1C1C24),
+                color = AccentWhite,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        },
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxSize().elasticOverscroll()
-    ) {
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxSize().elasticOverscroll(allowTopOverscroll = false)
+        ) {
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1510,16 +1563,20 @@ private fun FullPlayerOverlay(
             .fillMaxSize()
             .background(BgBase)
     ) {
-        // Song-synced color backlight (only inside FullPlayerOverlay, zero list scroll lag)
+        // Full-screen song poster with smooth vertical fade into controls
         if (track.thumbnailUrl.isNotBlank()) {
             AsyncImage(
                 model = track.thumbnailUrl,
-                contentDescription = null,
+                contentDescription = track.title,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(75.dp),
+                    .then(if (showQueue) Modifier.blur(40.dp) else Modifier),
                 contentScale = ContentScale.Crop,
-                alpha = if (isPlaying) 0.55f else 0.35f
+                alpha = when {
+                    showQueue -> 0.40f
+                    isPlaying -> 0.92f
+                    else -> 0.72f
+                }
             )
         }
         Box(
@@ -1527,10 +1584,11 @@ private fun FullPlayerOverlay(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0x55000000),
-                            Color(0xCC07070A)
-                        )
+                        0.0f to Color(0x6607070A),
+                        0.28f to Color(0x1407070A),
+                        0.58f to Color(0x9907070A),
+                        0.82f to Color(0xEE07070A),
+                        1.0f to BgBase
                     )
                 )
         )
@@ -1598,40 +1656,29 @@ private fun FullPlayerOverlay(
             }
 
             if (!showQueue) {
-                // Top ~Half of Page: Artwork + Soft Radial Backlight Glow (no spinning square)
+                // Let the full-screen faded song poster breathe across the upper half
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
-                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.95f)
-                            .aspectRatio(1f)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isPlaying) haloPulse * 0.45f else 0.14f),
-                                        Color(0xFF93C5FD).copy(alpha = if (isPlaying) haloPulse * 0.25f else 0.06f),
-                                        Color.Transparent
+                    if (isPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth(0.7f)
+                                .aspectRatio(1f)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = haloPulse * 0.14f),
+                                            Color.Transparent
+                                        )
                                     )
                                 )
-                            )
-                    )
-
-                    AsyncImage(
-                        model = track.thumbnailUrl,
-                        contentDescription = track.title,
-                        modifier = Modifier
-                            .fillMaxWidth(0.82f)
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(GlassSurface),
-                        contentScale = ContentScale.Crop
-                    )
+                        )
+                    }
                 }
 
                 // Bottom ~Half Glass Control Panel (borderless)
@@ -1821,6 +1868,7 @@ private fun FullPlayerOverlay(
 private fun SettingsMenuOverlay(
     userName: String,
     downloadPathLabel: String,
+    updateCheckStatus: String?,
     searchHistoryCount: Int,
     likedCount: Int,
     localCount: Int,
@@ -1979,7 +2027,7 @@ private fun SettingsMenuOverlay(
             MenuActionRow(
                 icon = Icons.Default.SystemUpdate,
                 title = "Check for Updates",
-                subtitle = "Installed version v${BuildConfig.VERSION_NAME}",
+                subtitle = updateCheckStatus ?: "Installed version v${BuildConfig.VERSION_NAME}",
                 onClick = onCheckUpdates
             )
 

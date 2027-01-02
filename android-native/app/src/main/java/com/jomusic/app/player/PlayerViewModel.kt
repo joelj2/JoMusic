@@ -132,6 +132,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
     val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
 
+    private val _updateCheckStatus = MutableStateFlow<String?>(null)
+    val updateCheckStatus: StateFlow<String?> = _updateCheckStatus.asStateFlow()
+
     init {
         connectMediaController()
         loadHomeFeed(_selectedLang.value)
@@ -388,17 +391,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun checkForUpdates(manual: Boolean = false) {
         viewModelScope.launch {
             if (manual) {
-                _statusMessage.value = "Checking for updates..."
+                _updateCheckStatus.value = "Checking for updates..."
             }
             try {
                 val update = YouTubeMusicRepo.checkLatestRelease(BuildConfig.VERSION_NAME)
                 _availableUpdate.value = update
-                if (manual && update == null) {
-                    _statusMessage.value = "You're on the latest version (v${BuildConfig.VERSION_NAME})"
+                if (manual) {
+                    _updateCheckStatus.value = if (update == null) {
+                        "Already up to date (v${BuildConfig.VERSION_NAME})"
+                    } else {
+                        "Update available: ${update.latestVersion}"
+                    }
                 }
             } catch (_: Exception) {
                 if (manual) {
-                    _statusMessage.value = "Could not check for updates"
+                    _updateCheckStatus.value = "Could not check for updates"
                 }
             }
         }
