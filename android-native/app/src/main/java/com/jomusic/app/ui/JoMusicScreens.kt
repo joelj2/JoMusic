@@ -973,13 +973,7 @@ private fun HomeView(
             )
         }
 
-        if (loading) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = AccentWhite, strokeWidth = 2.dp)
-                }
-            }
-        } else if (error != null) {
+        if (!loading && error != null) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -1130,13 +1124,7 @@ private fun LocalFolderView(
                     }
                 }
             }
-        } else if (loading) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = AccentWhite, strokeWidth = 2.dp)
-                }
-            }
-        } else if (tracks.isEmpty()) {
+        } else if (!loading && tracks.isEmpty()) {
             item {
                 Text("No local audio files found on this device.", color = TextSecondary, fontSize = 12.sp)
             }
