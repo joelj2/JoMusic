@@ -202,19 +202,28 @@ object YouTubeMusicRepo {
             )
         }
 
-    suspend fun downloadTrackToDevice(context: Context, track: Track): String =
+    suspend fun downloadTrackToDevice(
+        context: Context,
+        track: Track,
+        downloadFolder: String = "JoMusic"
+    ): String =
         withContext(Dispatchers.IO) {
             val resolved = resolveStreamAndRadio(track.url)
             val rawName = if (track.artist.isNotBlank()) "${track.artist} - ${track.title}" else track.title
             val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "").take(100).ifBlank { "track" }
             val fileName = "$safeName.${resolved.extension}"
+            val cleanFolder = downloadFolder
+                .replace("..", "")
+                .replace(Regex("[\\\\:*?\"<>|]"), "")
+                .trim('/')
+            val destPath = if (cleanFolder.isEmpty()) fileName else "$cleanFolder/$fileName"
 
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val req = DownloadManager.Request(Uri.parse(resolved.audioUrl))
                 .setTitle(track.title)
                 .setDescription("Downloading high-quality audio")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "JoMusic/$fileName")
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, destPath)
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)
 

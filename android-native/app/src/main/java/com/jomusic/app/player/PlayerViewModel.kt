@@ -43,6 +43,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _userName = MutableStateFlow(prefs.getString("user_name", "") ?: "")
     val userName: StateFlow<String> = _userName.asStateFlow()
 
+    private val _downloadFolder = MutableStateFlow(prefs.getString("download_folder", "JoMusic") ?: "JoMusic")
+    val downloadFolder: StateFlow<String> = _downloadFolder.asStateFlow()
+
     private val _selectedLang = MutableStateFlow(LANGUAGES.first())
     val selectedLang: StateFlow<LanguageOption> = _selectedLang.asStateFlow()
 
@@ -240,6 +243,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (clean.isEmpty()) return
         prefs.edit().putString("user_name", clean).apply()
         _userName.value = clean
+    }
+
+    fun saveDownloadFolder(folder: String) {
+        val clean = folder
+            .replace("..", "")
+            .replace(Regex("[\\\\:*?\"<>|]"), "")
+            .trim()
+            .trim('/')
+        prefs.edit().putString("download_folder", clean).apply()
+        _downloadFolder.value = clean
+        val displayPath = if (clean.isEmpty()) "Downloads" else "Downloads/$clean"
+        _statusMessage.value = "Download path set to $displayPath"
     }
 
     fun clearUserName() {
@@ -580,8 +595,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _statusMessage.value = "Starting download: ${track.title}"
             try {
-                val file = YouTubeMusicRepo.downloadTrackToDevice(getApplication(), track)
-                _statusMessage.value = "Downloading to Downloads/JoMusic/$file"
+                val folder = _downloadFolder.value
+                val file = YouTubeMusicRepo.downloadTrackToDevice(getApplication(), track, folder)
+                val pathLabel = if (folder.isEmpty()) "Downloads" else "Downloads/$folder"
+                _statusMessage.value = "Downloading to $pathLabel/$file"
             } catch (e: Exception) {
                 _statusMessage.value = "Download failed: ${e.message}"
             }
