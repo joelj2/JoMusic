@@ -65,10 +65,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +118,20 @@ private fun formatMs(ms: Long): String {
     val m = sec / 60L
     val s = sec % 60L
     return "$m:${s.toString().padStart(2, '0')}"
+}
+
+private fun highResThumb(url: String): String {
+    if (url.isBlank()) return url
+    if (url.contains("lh3.googleusercontent.com") || url.contains("yt3.ggpht.com") || url.contains("yt3.googleusercontent.com")) {
+        val replaced = url
+            .replace(Regex("=w\\d+-h\\d+[^&?]*"), "=w1080-h1080-l90-rj")
+            .replace(Regex("=s\\d+[^&?]*"), "=s1080")
+        return if (replaced != url) replaced else "$url=w1080-h1080-l90-rj"
+    }
+    if (url.contains("i.ytimg.com/vi/")) {
+        return url.replace(Regex("/(default|mqdefault|hqdefault|sddefault)\\.jpg"), "/maxresdefault.jpg")
+    }
+    return url
 }
 
 /**
@@ -1533,6 +1550,8 @@ private fun FullPlayerOverlay(
     onPlayQueueTrack: (Track) -> Unit
 ) {
     var showQueue by remember { mutableStateOf(false) }
+    var useFallbackThumb by remember(track.id) { mutableStateOf(false) }
+    val hdThumbUrl = if (useFallbackThumb) track.thumbnailUrl else highResThumb(track.thumbnailUrl)
     val positionMs by positionFlow.collectAsState()
     val durationMs by durationFlow.collectAsState()
     var dragPos by remember { mutableStateOf<Float?>(null) }
@@ -1563,20 +1582,17 @@ private fun FullPlayerOverlay(
             .fillMaxSize()
             .background(BgBase)
     ) {
-        // Full-screen song poster with smooth vertical fade into controls
-        if (track.thumbnailUrl.isNotBlank()) {
+        // Ambient full-screen color backlight
+        if (hdThumbUrl.isNotBlank()) {
             AsyncImage(
-                model = track.thumbnailUrl,
-                contentDescription = track.title,
+                model = hdThumbUrl,
+                contentDescription = null,
+                onError = { useFallbackThumb = true },
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (showQueue) Modifier.blur(40.dp) else Modifier),
+                    .blur(75.dp),
                 contentScale = ContentScale.Crop,
-                alpha = when {
-                    showQueue -> 0.40f
-                    isPlaying -> 0.92f
-                    else -> 0.72f
-                }
+                alpha = if (isPlaying) 0.55f else 0.35f
             )
         }
         Box(
@@ -1584,11 +1600,10 @@ private fun FullPlayerOverlay(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x6607070A),
-                        0.28f to Color(0x1407070A),
-                        0.58f to Color(0x9907070A),
-                        0.82f to Color(0xEE07070A),
-                        1.0f to BgBase
+                        colors = listOf(
+                            Color(0x55000000),
+                            Color(0xCC07070A)
+                        )
                     )
                 )
         )
@@ -1656,29 +1671,50 @@ private fun FullPlayerOverlay(
             }
 
             if (!showQueue) {
-                // Let the full-screen faded song poster breathe across the upper half
+                // Crisp HD poster with soft faded edges melting into the backlight
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (isPlaying) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .fillMaxWidth(0.7f)
-                                .aspectRatio(1f)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.radialGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = haloPulse * 0.14f),
-                                            Color.Transparent
-                                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.95f)
+                            .aspectRatio(1f)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (isPlaying) haloPulse * 0.45f else 0.14f),
+                                        Color(0xFF93C5FD).copy(alpha = if (isPlaying) haloPulse * 0.25f else 0.06f),
+                                        Color.Transparent
                                     )
                                 )
-                        )
-                    }
+                            )
+                    )
+
+                    AsyncImage(
+                        model = hdThumbUrl,
+                        contentDescription = track.title,
+                        onError = { useFallbackThumb = true },
+                        modifier = Modifier
+                            .fillMaxWidth(0.86f)
+                            .aspectRatio(1f)
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        0.58f to Color.Black,
+                                        1.0f to Color.Transparent
+                                    ),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            },
+                        contentScale = ContentScale.Crop
+                    )
                 }
 
                 // Bottom ~Half Glass Control Panel (borderless)
